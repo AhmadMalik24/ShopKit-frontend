@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bell,
-  ChevronDown,
   LogOut,
   Moon,
   Search,
@@ -14,7 +13,9 @@ import {
   X,
 } from "lucide-react";
 import { useDashboardTheme } from "@/components/dashboard/dashboard-theme";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { api, setAccessToken } from "@/lib/api";
+import { useSession } from "./backend-session";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 const quickResults = [
   { title: "Orders", detail: "Review recent orders", icon: "↗" },
@@ -24,6 +25,8 @@ const quickResults = [
 
 export function DashboardHeaderActions() {
   const router = useRouter();
+  const session = useSession();
+  const [logoutError, setLogoutError] = useState("");
   const { theme, toggleTheme } = useDashboardTheme();
   const [search, setSearch] = useState("");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -79,10 +82,9 @@ export function DashboardHeaderActions() {
     `${result.title} ${result.detail}`.toLowerCase().includes(search.toLowerCase()),
   );
 
-  const signOut = () => {
-    window.localStorage.removeItem("shopkit-session");
-    setIsProfileOpen(false);
-    router.push("/login");
+  const signOut = async () => {
+    try { await api("/auth/logout", { method: "POST" }, false); setAccessToken(null); router.replace("/login"); }
+    catch (error) { setLogoutError(error instanceof Error ? error.message : "Unable to sign out."); }
   };
 
   return (
@@ -119,7 +121,7 @@ export function DashboardHeaderActions() {
             <p>{search ? "Search results" : "Quick navigation"}</p>
             {filteredResults.length > 0 ? (
               filteredResults.map((result) => (
-                <button type="button" className="search-result" key={result.title} onClick={() => setIsSearchOpen(false)}>
+                <button type="button" className="search-result" key={result.title} onClick={() => { setIsSearchOpen(false); router.push(`/dashboard/${result.title.toLowerCase()}`); }}>
                   <span className="search-result-icon">{result.icon}</span>
                   <span><strong>{result.title}</strong><small>{result.detail}</small></span>
                 </button>
@@ -150,13 +152,12 @@ export function DashboardHeaderActions() {
           onClick={() => setIsNotificationsOpen((open) => !open)}
         >
           <Bell size={16} />
-          <span className="notification-dot" />
+
         </button>
         {isNotificationsOpen && (
           <div className="notification-popover">
-            <div className="popover-heading"><strong>Notifications</strong><span>3 new</span></div>
-            <p>New order #SK-104 has been received.</p>
-            <p>Your weekly store report is ready.</p>
+            <div className="popover-heading"><strong>Notifications</strong></div>
+            <p>No notification feed is available yet.</p>
             <button type="button" onClick={() => setIsNotificationsOpen(false)}>Mark all as read</button>
           </div>
         )}
@@ -168,15 +169,11 @@ export function DashboardHeaderActions() {
           className="user-pill avatar-trigger"
           aria-label="Open account menu"
           aria-expanded={isProfileOpen}
-          title="Open Ahmad Malik account menu"
+          title={`Open ${session?.user.name || "your"} account menu`}
           onClick={() => setIsProfileOpen((open) => !open)}
         >
           <Avatar size="sm" className="mini-avatar">
-            <AvatarImage
-              src="https://github.com/Adityakishore0.png"
-              alt="Ahmad Malik"
-            />
-            <AvatarFallback>AM</AvatarFallback>
+            <AvatarFallback>{session?.user.name.slice(0, 2).toUpperCase()}</AvatarFallback>
           </Avatar>
           <span className="avatar-online" />
         </button>
@@ -184,16 +181,13 @@ export function DashboardHeaderActions() {
           <div className="profile-popover">
             <div className="profile-popover-header">
               <Avatar size="lg" className="profile-avatar-large">
-                <AvatarImage
-                  src="https://github.com/Adityakishore0.png"
-                  alt="Ahmad Malik"
-                />
-                <AvatarFallback>AM</AvatarFallback>
+                <AvatarFallback>{session?.user.name.slice(0, 2).toUpperCase()}</AvatarFallback>
               </Avatar>
-              <span><strong>Ahmad Malik</strong><small>ahmad@shopkit.com</small></span>
+              <span><strong>{session?.user.name}</strong><small>{session?.user.email}</small></span>
             </div>
-            <button type="button"><User size={14} /> Profile</button>
-            <button type="button"><Settings size={14} /> Account settings</button>
+            <button type="button" onClick={() => router.push("/dashboard/settings")}><User size={14} /> Profile</button>
+            <button type="button" onClick={() => router.push("/dashboard/settings")}><Settings size={14} /> Account settings</button>
+            {logoutError && <p role="alert">{logoutError}</p>}
             <button type="button" className="profile-logout" onClick={signOut}><LogOut size={14} /> Sign out</button>
           </div>
         )}

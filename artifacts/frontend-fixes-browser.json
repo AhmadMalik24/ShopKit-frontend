@@ -1,0 +1,15 @@
+{
+  "syntheticApis": true,
+  "undoRedo": true,
+  "unsavedRecovery": true,
+  "validationEditable": true,
+  "exactRetry": true,
+  "dirtyIndicator": true,
+  "uniquePageNames": true,
+  "reviewDoesNotResumeOnFocus": true,
+  "permanentLookupReview": true,
+  "cachedAccessWarning": true,
+  "catalogErrorVisible": true,
+  "runtimeErrors": [],
+  "protocolErrors": []
+}

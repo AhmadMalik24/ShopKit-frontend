@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { api, ApiError } from "@/lib/api";
+import { useSession } from "./backend-session";
+import { useStoreResource, StoreResourceStatus } from "@/hooks/use-store-resource";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -34,13 +37,22 @@ import {
   X,
 } from "lucide-react";
 
+type ApiBlock = { id: string; clientId: string; type: string; position: number; config: Record<string, unknown>; styles: Record<string, unknown>; animation: Record<string, unknown>; is_visible: boolean };
+
+type StoreDraft = { revision: number; blocks: ApiBlock[]; pageMetadata: Record<string, unknown>; published: false };
+type DraftSave = { key: string; body: string };
+type DraftSaveResult = { draft: StoreDraft; savedRevision: number; idMap: Record<string, string>; idempotencyReplayed: boolean };
+
 type BlockType = "hero" | "text" | "image" | "products" | "payment" | "button" | "features" | "columns" | "footer";
 type BlockWidth = "full" | "wide" | "half";
 type BlockAnimation = "none" | "fade" | "rise" | "float";
 type BlockLayout = "stack" | "grid" | "flex";
 
+type EditorSnapshot = { pages: string[]; pageBlocks: Record<string, StoreBlock[]>; currentPage: string };
+
 type StoreBlock = {
   id: string;
+  clientId?: string;
   type: BlockType;
   name: string;
   width: BlockWidth;
@@ -95,10 +107,34 @@ function blockPreview(block: StoreBlock) {
 }
 
 export default function StoreBuilder() {
+  const resource = useStoreResource<StoreDraft>("/blocks/draft", { revision: 0, blocks: [], pageMetadata: {}, published: false });
+  const session = useSession();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const pendingSave = useRef<DraftSave | null>(null);
+  const [retryRequired, setRetryRequired] = useState(false);
+  const draftStorageKey = `shopkit-builder-save:${session?.user.email}:${session?.tenant?.slug}`;
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem(draftStorageKey);
+      if (stored) {
+        const pending = JSON.parse(stored);
+        if (typeof pending.key === "string" && typeof pending.body === "string") {
+          pendingSave.current = pending;
+          // Restore the exact uncertain operation before permitting another save.
+          // eslint-disable-next-line react-hooks/set-state-in-effect
+          setRetryRequired(true);
+          setSaveError("A previous draft save needs confirmation. Retry to safely confirm that exact save.");
+        }
+      }
+    } catch { /* The current tab still retains its exact request in memory. */ }
+  }, [draftStorageKey]);
   const [blocks, setBlocks] = useState<StoreBlock[]>(initialBlocks);
   const [pages, setPages] = useState(["Home page"]);
   const [pageBlocks, setPageBlocks] = useState<Record<string, StoreBlock[]>>({ "Home page": initialBlocks });
-  const [currentPage, setCurrentPage] = useState("Home page");
+  const [currentPage, setCurrentPageState] = useState("Home page");
+  const pageRef = useRef("Home page");
+  const setCurrentPage = useCallback((page: string) => { pageRef.current = page; setCurrentPageState(page); }, []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"blocks" | "layers">("blocks");
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
@@ -106,27 +142,101 @@ export default function StoreBuilder() {
   const [draggedType, setDraggedType] = useState<BlockType | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [past, setPast] = useState<EditorSnapshot[]>([]);
+  const [future, setFuture] = useState<EditorSnapshot[]>([]);
+  const baseline = useRef("");
+  const recoveryRead = useRef(false);
+  const editRevision = useRef<number | null>(null);
+  const recoveryKey = `${draftStorageKey}:edits`;
+  const snapshot = (): EditorSnapshot => ({ pages, pageBlocks: { ...pageBlocks, [currentPage]: blocks }, currentPage });
+  const fingerprint = (value: EditorSnapshot) => JSON.stringify({ pages: value.pages, pageBlocks: value.pageBlocks });
+  const checkpoint = () => { setPast(value => [...value.slice(-99), snapshot()]); setFuture([]); setDirty(true); setSaved(false); };
+  const restore = (value: EditorSnapshot) => {
+    setPages(value.pages); setPageBlocks(value.pageBlocks); setCurrentPage(value.currentPage);
+    setBlocks(value.pageBlocks[value.currentPage] || []); setSelectedId(null);
+    const changed = fingerprint(value) !== baseline.current;
+    setDirty(changed); setSaved(!changed);
+  };
+  const undo = () => {
+    if (saving || retryRequired || !past.length) return;
+    setFuture(value => [snapshot(), ...value]); restore(past[past.length - 1]); setPast(value => value.slice(0, -1));
+  };
+  const redo = () => {
+    if (saving || retryRequired || !future.length) return;
+    setPast(value => [...value, snapshot()]); restore(future[0]); setFuture(value => value.slice(1));
+  };
 
   useEffect(() => {
-    const stored = window.localStorage.getItem("shopkit-store-builder");
-    if (stored) {
-      try {
-        const draft = JSON.parse(stored) as StoreBlock[] | { blocks?: StoreBlock[]; pages?: string[]; pageBlocks?: Record<string, StoreBlock[]> };
-        if (Array.isArray(draft)) setBlocks(draft.map((block) => ({ ...block, layout: block.layout ?? "stack" })));
-        else {
-          setBlocks((draft.blocks ?? []).map((block) => ({ ...block, layout: block.layout ?? "stack" })));
-          if (draft.pages?.length) setPages(draft.pages);
-          if (draft.pageBlocks) setPageBlocks(Object.fromEntries(Object.entries(draft.pageBlocks).map(([page, pageBlocks]) => [page, pageBlocks.map((block) => ({ ...block, layout: block.layout ?? "stack" }))])));
-          else if (draft.pages?.length) setPageBlocks(Object.fromEntries(draft.pages.map((page) => [page, page === "Home page" ? draft.blocks ?? [] : []])));
-        }
-      } catch { /* ignore malformed local drafts */ }
+    if (!dirty || resource.loading) {
+      if (!dirty && !resource.loading && baseline.current) { try { sessionStorage.removeItem(recoveryKey); } catch { /* Storage may be blocked. */ } }
+      return;
     }
-  }, []);
+    const value = { pages, pageBlocks: { ...pageBlocks, [currentPage]: blocks }, currentPage };
+    let stored = false;
+    try { sessionStorage.setItem(recoveryKey, JSON.stringify({ revision: editRevision.current ?? resource.data.revision, value })); stored = true; } catch { /* Warn before leaving when recovery storage is unavailable. */ }
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    const guardNavigation = (event: MouseEvent) => {
+      if (stored || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = (event.target as Element | null)?.closest?.("a[href]");
+      if (!anchor || anchor.getAttribute("target") === "_blank" || anchor.hasAttribute("download")) return;
+      if (!window.confirm("Browser storage is unavailable. Leave this page and lose unsaved edits? Save or download your edits first to keep them.")) { event.preventDefault(); event.stopImmediatePropagation(); }
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", guardNavigation, true);
+    return () => { window.removeEventListener("beforeunload", warn); document.removeEventListener("click", guardNavigation, true); };
+  }, [dirty, pages, pageBlocks, currentPage, blocks, recoveryKey, resource.loading, resource.data.revision]);
+
+
+  useEffect(() => {
+    if (resource.loading || resource.error) return;
+    const mapped = resource.data.blocks.slice().sort((a,b) => a.position-b.position).map(block => {
+      const types: Record<string, BlockType> = { hero: "hero", products: "products", about: "text", testimonials: "features", contact: "payment", footer: "footer", gallery: "image", cta: "button" };
+      const type = blockLibrary.some(item => item.type === block.config._builderType) ? block.config._builderType as BlockType : types[block.type] || "text";
+      const defaults = createBlock(type);
+      return { ...defaults, id: block.id, clientId: block.clientId, name: typeof block.config._builderName === "string" ? block.config._builderName : defaults.name, title: typeof block.config.title === "string" ? block.config.title : defaults.title, body: typeof block.config.body === "string" ? block.config.body : defaults.body, buttonLabel: typeof block.config.buttonLabel === "string" ? block.config.buttonLabel : defaults.buttonLabel,
+        width: (["full", "wide", "half"].includes(String(block.styles.width)) ? block.styles.width : defaults.width) as BlockWidth,
+        layout: (["stack", "grid", "flex"].includes(String(block.styles.layout)) ? block.styles.layout : defaults.layout) as BlockLayout,
+        background: typeof block.styles.background === "string" ? block.styles.background : defaults.background,
+        widthPercent: typeof block.styles.widthPercent === "number" ? block.styles.widthPercent : undefined,
+        animation: (["none", "fade", "rise", "float"].includes(String(block.animation.type)) ? block.animation.type : defaults.animation) as BlockAnimation };
+    });
+    const grouped: Record<string, StoreBlock[]> = { "Home page": [] };
+    const storedPages = resource.data.pageMetadata.pages;
+    if (Array.isArray(storedPages)) for (const page of storedPages) if (typeof page === "string") grouped[page] ||= [];
+    mapped.forEach(block => { const original = resource.data.blocks.find(b => b.id === block.id); const page = typeof original?.config._builderPage === "string" ? original.config._builderPage : "Home page"; (grouped[page] ||= []).push(block); });
+    // External API data hydrates the editable draft once per resource update.
+    const activePage = Object.hasOwn(grouped, pageRef.current) ? pageRef.current : "Home page";
+    const canonical: EditorSnapshot = { pages: Object.keys(grouped), pageBlocks: grouped, currentPage: activePage };
+    baseline.current = JSON.stringify({ pages: canonical.pages, pageBlocks: canonical.pageBlocks });
+    let next = canonical;
+    let recovered = false;
+    let recoveryNotice = "";
+    editRevision.current = resource.data.revision;
+    if (!recoveryRead.current) {
+      recoveryRead.current = true;
+      try {
+        const raw = sessionStorage.getItem(recoveryKey);
+        const stored = raw ? JSON.parse(raw) : null;
+        if (stored && Number.isInteger(stored.revision) && Array.isArray(stored.value?.pages)
+          && stored.value.pages.every((page: unknown) => typeof page === "string" && Array.isArray(stored.value.pageBlocks?.[page as string]))
+          && stored.value.pages.includes(stored.value.currentPage)) {
+          next = stored.value; recovered = true; editRevision.current = stored.revision;
+          recoveryNotice = stored.revision === resource.data.revision ? "Your unsaved edits were restored. Review and save when ready." : "Unsaved edits were restored, but the server draft has changed. Download your edits before resolving the conflict.";
+        }
+      } catch { /* Invalid recovery data never prevents loading the canonical draft. */ }
+    }
+    setPages(next.pages); setPageBlocks(next.pageBlocks); setCurrentPage(next.currentPage); setBlocks(next.pageBlocks[next.currentPage]);
+    setPast([]); setFuture([]); setDirty(recovered); setSelectedId(null);
+    if (recoveryNotice) setSaveError(recoveryNotice);
+  }, [resource.data, resource.loading, resource.error, setCurrentPage, recoveryKey]);
 
   const selected = blocks.find((block) => block.id === selectedId) ?? null;
   const selectedIndex = selected ? blocks.findIndex((block) => block.id === selected.id) : -1;
 
   const addBlock = (type: BlockType) => {
+    if (saving || retryRequired || resource.loading) return;
+    checkpoint();
     const next = createBlock(type);
     setBlocks((current) => {
       if (selected?.layout !== "stack" && selectedIndex >= 0) {
@@ -137,42 +247,113 @@ export default function StoreBuilder() {
     setSelectedId(next.id);
   };
 
-  const updateSelected = (updates: Partial<StoreBlock>) => {
+  const updateSelected = (updates: Partial<StoreBlock>, recordHistory = true) => {
+    if (saving || retryRequired || resource.loading) return;
     if (!selectedId) return;
+    if (recordHistory) checkpoint();
     setBlocks((current) => current.map((block) => block.id === selectedId ? { ...block, ...updates } : block));
   };
 
   const deleteSelected = () => {
+    if (saving || retryRequired || resource.loading) return;
     if (!selectedId) return;
+    checkpoint();
     setBlocks((current) => current.filter((block) => block.id !== selectedId));
     setSelectedId(null);
   };
 
   const duplicateSelected = () => {
+    if (saving || retryRequired || resource.loading) return;
     if (!selected) return;
-    const copyBlock = { ...selected, id: `${selected.type}-${Date.now()}`, name: `${selected.name} copy` };
+    checkpoint();
+    const copyBlock = { ...selected, clientId: undefined, id: `${selected.type}-${crypto.randomUUID()}`, name: `${selected.name} copy` };
     setBlocks((current) => [...current.slice(0, selectedIndex + 1), copyBlock, ...current.slice(selectedIndex + 1)]);
     setSelectedId(copyBlock.id);
   };
 
   const moveSelected = (direction: -1 | 1) => {
+    if (saving || retryRequired || resource.loading) return;
     if (selectedIndex < 0) return;
     const nextIndex = selectedIndex + direction;
     if (nextIndex < 0 || nextIndex >= blocks.length) return;
+    checkpoint();
     const nextBlocks = [...blocks];
     [nextBlocks[selectedIndex], nextBlocks[nextIndex]] = [nextBlocks[nextIndex], nextBlocks[selectedIndex]];
     setBlocks(nextBlocks);
   };
 
-  const saveDraft = () => {
-    window.localStorage.setItem("shopkit-store-builder", JSON.stringify({ blocks, pages, pageBlocks: { ...pageBlocks, [currentPage]: blocks } }));
-    setSaved(true);
-    window.setTimeout(() => setSaved(false), 1800);
+  const saveDraft = async () => {
+    if (saving || resource.loading || resource.error) return;
+    setSaving(true); setSaved(false); setSaveError("");
+    try {
+      if (!pendingSave.current) {
+        const allPages = { ...pageBlocks, [currentPage]: blocks };
+        const types: Record<BlockType, string> = { hero: "hero", products: "products", text: "about", features: "testimonials", payment: "contact", footer: "footer", image: "gallery", button: "cta", columns: "about" };
+        const payload = {
+          revision: editRevision.current ?? resource.data.revision,
+          blocks: Object.entries(allPages).flatMap(([page, entries]) => entries.map(block => {
+            const existing = resource.data.blocks.find(item => item.id === block.id);
+            return {
+              ...(existing ? { id: existing.id } : {}),
+              clientId: block.clientId || block.id,
+              type: existing?.type || types[block.type],
+              config: { ...existing?.config, title: block.title, body: block.body, buttonLabel: block.buttonLabel, _builderType: block.type, _builderPage: page, _builderName: block.name },
+              styles: { ...existing?.styles, width: block.width, layout: block.layout, widthPercent: block.widthPercent, background: block.background },
+              animation: { ...existing?.animation, type: block.animation },
+              is_visible: existing?.is_visible ?? true,
+            };
+          })),
+          pageMetadata: { ...resource.data.pageMetadata, pages, activePage: currentPage },
+        };
+        pendingSave.current = { key: `builder-save-${crypto.randomUUID()}`, body: JSON.stringify(payload) };
+        try { sessionStorage.setItem(draftStorageKey, JSON.stringify(pendingSave.current)); } catch { /* In-memory retry remains safe. */ }
+      }
+      const operation = pendingSave.current;
+      const result = await api<DraftSaveResult>("/blocks/draft", { method: "PUT", headers: { "Idempotency-Key": operation.key }, body: operation.body });
+      // Replays can return a newer canonical draft: always adopt the returned revision.
+      resource.setData(result.draft);
+      pendingSave.current = null; setRetryRequired(false);
+      try { sessionStorage.removeItem(draftStorageKey); } catch { /* Storage can be unavailable. */ }
+      setDirty(false);
+      try { sessionStorage.removeItem(recoveryKey); } catch { /* Storage may be unavailable. */ }
+      setSaved(true);
+      if (result.draft.revision !== result.savedRevision) setSaveError("Your earlier save succeeded. A newer server draft has been loaded; review it before editing.");
+    } catch (error) {
+      const rejected = error instanceof ApiError && [400, 413, 422].includes(error.status);
+      if (rejected) {
+        pendingSave.current = null;
+        try { sessionStorage.removeItem(draftStorageKey); } catch { /* Same-tab operation was cleared. */ }
+      }
+      setRetryRequired(!rejected);
+      setSaveError(error instanceof ApiError && ["draft_revision_conflict", "idempotency_key_conflict"].includes(error.code || "")
+        ? "This draft conflicts with another save. Your local edits are retained. Download your edits before loading the server draft."
+        : rejected ? `${error.message} Your edits are retained. Correct them and save again.` : `${error instanceof Error ? error.message : "Unable to save your store."} Retry confirms the same saved request; your edits are retained.`);
+    } finally { setSaving(false); }
+  };
+
+  const discardPendingAndReload = async () => {
+    if (saving || !window.confirm("Discard local edits and load the server draft? Download your local edits first if you need to keep them.")) return;
+    // Keep local work and the retry key if loading fails.
+    const loaded = await resource.reload();
+    if (!loaded) return;
+    pendingSave.current = null; setRetryRequired(false); setSaveError(""); setDirty(false); setSaved(false);
+    try { sessionStorage.removeItem(recoveryKey); } catch { /* Storage may be blocked. */ }
+    try { sessionStorage.removeItem(draftStorageKey); } catch { /* Storage can be unavailable. */ }
+  };
+  const exportLocalDraft = () => {
+    const body = pendingSave.current?.body || JSON.stringify({ ...pageBlocks, [currentPage]: blocks });
+    const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "shopkit-unsaved-draft.json"; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const addPage = () => {
+    if (saving || retryRequired || resource.loading) return;
     setPageBlocks((current) => ({ ...current, [currentPage]: blocks }));
-    const pageName = `Page ${pages.length}`;
+    checkpoint();
+    let number = 1;
+    while (pages.includes(`Page ${number}`)) number++;
+    const pageName = `Page ${number}`;
     setPages((current) => [...current, pageName]);
     setPageBlocks((current) => ({ ...current, [pageName]: [] }));
     setCurrentPage(pageName);
@@ -181,6 +362,7 @@ export default function StoreBuilder() {
   };
 
   const switchPage = (page: string) => {
+    if (saving || retryRequired || resource.loading) return;
     setPageBlocks((current) => ({ ...current, [currentPage]: blocks }));
     setBlocks((pageBlocks[page] ?? []).map((block) => ({ ...block, layout: block.layout ?? "stack" })));
     setCurrentPage(page);
@@ -188,11 +370,14 @@ export default function StoreBuilder() {
   };
 
   const dropAt = (index: number) => {
+    if (saving || retryRequired || resource.loading) return;
     if (draggedType) {
+      checkpoint();
       const next = createBlock(draggedType);
       setBlocks((current) => [...current.slice(0, index), next, ...current.slice(index)]);
       setSelectedId(next.id);
     } else if (draggedId) {
+      checkpoint();
       setBlocks((current) => {
         const from = current.findIndex((block) => block.id === draggedId);
         if (from < 0) return current;
@@ -208,8 +393,9 @@ export default function StoreBuilder() {
   };
 
   const resizeSelected = (event: React.PointerEvent<HTMLSpanElement>) => {
-    if (!selectedId) return;
+    if (!selectedId || saving || retryRequired) return;
     event.preventDefault();
+    checkpoint();
     const startX = event.clientX;
     const startWidth = selected?.widthPercent ?? (selected?.width === "full" ? 100 : selected?.width === "wide" ? 82 : 54);
     const canvas = event.currentTarget.closest(".store-canvas");
@@ -217,7 +403,7 @@ export default function StoreBuilder() {
     const canvasWidth = canvas.getBoundingClientRect().width;
     const move = (moveEvent: PointerEvent) => {
       const nextWidth = Math.min(100, Math.max(35, startWidth + ((moveEvent.clientX - startX) / canvasWidth) * 100));
-      updateSelected({ widthPercent: Math.round(nextWidth) });
+      updateSelected({ widthPercent: Math.round(nextWidth) }, false);
     };
     const stop = () => {
       window.removeEventListener("pointermove", move);
@@ -251,29 +437,25 @@ export default function StoreBuilder() {
     dropAt(blocks.length);
   };
 
-  useEffect(() => {
-    setPageBlocks((current) => ({ ...current, [currentPage]: blocks }));
-  }, [blocks, currentPage]);
-
   return (
-    <main className="store-builder">
+    <main className="store-builder"><StoreResourceStatus error={saveError || resource.error} loading={resource.loading} retry={() => { if (pendingSave.current) void saveDraft(); else void resource.reload(); }} />{(retryRequired || dirty) && <p className="auth-error"><button type="button" className="auth-text-button" onClick={exportLocalDraft}>Download local edits</button>{" · "}<button type="button" className="auth-text-button" onClick={() => void discardPendingAndReload()}>Load server draft (discard local edits)</button></p>}
       <header className="builder-header">
         <div className="builder-title">
           <div className="builder-back"><ArrowLeft size={15} /></div>
           <div><span className="dashboard-eyebrow"><i /> Store editor</span><h1>Build your storefront <span>✦</span></h1></div>
         </div>
         <div className="builder-actions">
-          <span className="draft-status"><i /> Draft saved</span>
+          <span className="draft-status"><i /> {saving ? "Saving…" : saved ? "Saved" : "Store draft"}</span>
           <button type="button" className="builder-icon-button" onClick={() => setIsPreview((value) => !value)}><Eye size={16} /> {isPreview ? "Edit" : "Preview"}</button>
-          <button type="button" className="builder-save" onClick={saveDraft}>{saved ? <Check size={15} /> : <Save size={15} />} {saved ? "Saved" : "Save draft"}</button>
+          <button type="button" className="builder-save" disabled={saving || resource.loading} onClick={() => void saveDraft()}>{saved ? <Check size={15} /> : <Save size={15} />} {saving ? "Saving…" : retryRequired ? "Retry save" : saved ? "Saved" : "Save draft"}</button>
           <button type="button" className="builder-more" aria-label="More options"><MoreHorizontal size={18} /></button>
         </div>
       </header>
 
       <div className="builder-toolbar">
-      <div className="toolbar-breadcrumb"><span>Northstar Goods</span><ChevronDown size={14} /><b>/</b><strong>{currentPage}</strong><ChevronDown size={14} /><button type="button" className="page-add-button" onClick={addPage}><Plus size={12} /> New page</button></div>
+      <div className="toolbar-breadcrumb"><span>{session?.tenant?.name || "Your store"}</span><ChevronDown size={14} /><b>/</b><strong>{currentPage}</strong><ChevronDown size={14} /><button type="button" className="page-add-button" onClick={addPage}><Plus size={12} /> New page</button></div>
         <div className="builder-devices"><span className="layout-help">Set layout per block in the inspector</span><button className={device === "desktop" ? "active" : ""} onClick={() => setDevice("desktop")} aria-label="Desktop view"><PanelTop size={15} /></button><button className={device === "mobile" ? "active" : ""} onClick={() => setDevice("mobile")} aria-label="Mobile view"><Smartphone size={15} /></button></div>
-        <div className="toolbar-history"><button aria-label="Undo"><Undo2 size={15} /></button><button aria-label="Redo"><Redo2 size={15} /></button><span /></div>
+        <div className="toolbar-history"><button aria-label="Undo" onClick={undo} disabled={saving || retryRequired || !past.length}><Undo2 size={15} /></button><button aria-label="Redo" onClick={redo} disabled={saving || retryRequired || !future.length}><Redo2 size={15} /></button><span /></div>
       </div>
 
       <div className="builder-workspace">
@@ -291,7 +473,7 @@ export default function StoreBuilder() {
         </aside>
 
         <section className="builder-canvas-area">
-          <div className="canvas-meta"><span><span className="canvas-live-dot" /> Editing <b>Home page</b></span><span>Autosaved just now</span></div>
+          <div className="canvas-meta"><span><span className="canvas-live-dot" /> Editing <b>Home page</b></span><span>Save to update your storefront</span></div>
           <div className={`store-canvas ${device === "mobile" ? "mobile" : ""} ${isPreview ? "preview-mode" : ""}`} onDragOver={(event) => event.preventDefault()} onDrop={handleCanvasDrop}>
             <div className="canvas-sitebar"><strong>northstar<span>.</span></strong><div><span>Shop</span><span>Our story</span><span>Journal</span><b><ShoppingBag size={15} /> <i>0</i></b></div></div>
             {blocks.length === 0 ? <div className="canvas-empty"><div className="empty-illustration"><Plus size={22} /><div /><div /><div /></div><h2>Start with a blank canvas</h2><p>Drag any element from the left panel<br />or choose one to start designing.</p><button type="button" onClick={() => addBlock("hero")}><Plus size={15} /> Add your first section</button></div> : <div className="canvas-blocks"><div className="canvas-drop-zone" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); dropAt(0); }}>Drop here to place at the top</div>{blockGroups.map((group) => <div className={`canvas-layout-group layout-${group.layout}`} key={`${group.layout}-${group.startIndex}`}>{group.blocks.map((block, groupIndex) => { const index = group.startIndex + groupIndex; return <div key={block.id} className="canvas-block-slot"><div className={`canvas-block-wrap ${block.width} ${selectedId === block.id ? "selected" : ""}`} style={block.widthPercent ? { width: `${block.widthPercent}%` } : undefined} draggable={!isPreview} onDragStart={() => setDraggedId(block.id)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); dropAt(index + 1); }} onClick={() => !isPreview && setSelectedId(block.id)}><div className={`canvas-block block-${block.type} ${block.background ?? ""} animation-${block.animation}`}>{blockPreview(block)}{selectedId === block.id && !isPreview && <span className="resize-handle" onPointerDown={resizeSelected} title="Drag to resize" />}</div>{selectedId === block.id && !isPreview && <div className="block-selection-label"><GripVertical size={12} /> {block.name}<span>{block.widthPercent ?? (block.width === "full" ? 100 : block.width === "wide" ? 82 : 54)}%</span></div>}</div>{group.layout === "stack" && <div className="canvas-drop-zone" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); dropAt(index + 1); }}>Drop here to place below</div>}</div>; })}</div>)}</div>}

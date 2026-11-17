@@ -1,0 +1,55 @@
+{
+  "loginValidation": true,
+  "passwordToggle": true,
+  "controlledUiFixtures": true,
+  "receiptPaidCents": 2900,
+  "clipboardPass": true,
+  "shared": {
+    "name": "TEST-2026-001.pdf",
+    "type": "application/pdf",
+    "size": 124816
+  },
+  "downloadPass": true,
+  "mobileFit": true,
+  "runtimeErrors": [],
+  "protocolErrors": [],
+  "postRequests": 0,
+  "smoke": [
+    {
+      "route": "overview",
+      "main": true
+    },
+    {
+      "route": "products",
+      "main": true
+    },
+    {
+      "route": "orders",
+      "main": true
+    },
+    {
+      "route": "customers",
+      "main": true
+    },
+    {
+      "route": "discounts",
+      "main": true
+    },
+    {
+      "route": "analytics",
+      "main": true
+    },
+    {
+      "route": "settings",
+      "main": true
+    },
+    {
+      "route": "domains",
+      "main": true
+    },
+    {
+      "route": "store",
+      "main": true
+    }
+  ]
+}

@@ -45,10 +45,12 @@ const chartData = [
 
 type RevenueAreaChartProps = {
   range: string;
+  data?: { date: string; desktop: number; mobile: number }[];
 };
 
-export function RevenueAreaChart({ range }: RevenueAreaChartProps) {
+export function RevenueAreaChart({ range, data }: RevenueAreaChartProps) {
   const visibleData = React.useMemo(() => {
+    if (data) return data;
     if (range === "Week") {
       return chartData.slice(-7);
     }
@@ -58,7 +60,7 @@ export function RevenueAreaChart({ range }: RevenueAreaChartProps) {
     }
 
     return chartData.slice(-30);
-  }, [range]);
+  }, [range, data]);
 
   return (
     <div className="revenue-chart" aria-label="Revenue chart">
@@ -83,7 +85,7 @@ export function RevenueAreaChart({ range }: RevenueAreaChartProps) {
             minTickGap={28}
             tick={{ fill: "var(--muted)", fontSize: 9 }}
             tickFormatter={(value: string) =>
-              new Date(value).toLocaleDateString("en-US", {
+              new Date(`${value}T12:00:00`).toLocaleDateString("en-US", {
                 month: "short",
                 day: "numeric",
               })
@@ -99,7 +101,7 @@ export function RevenueAreaChart({ range }: RevenueAreaChartProps) {
               fontSize: 10,
             }}
             labelFormatter={(value) =>
-              new Date(String(value)).toLocaleDateString("en-US", {
+              new Date(`${String(value)}T12:00:00`).toLocaleDateString("en-US", {
                 month: "short",
                 day: "numeric",
               })
@@ -116,7 +118,6 @@ export function RevenueAreaChart({ range }: RevenueAreaChartProps) {
             stroke="var(--yellow)"
             strokeDasharray="4 5"
             strokeWidth={2}
-            stackId="a"
           />
           <Area
             dataKey="desktop"
@@ -124,7 +125,6 @@ export function RevenueAreaChart({ range }: RevenueAreaChartProps) {
             fill="url(#revenueDesktopFill)"
             stroke="var(--purple)"
             strokeWidth={3}
-            stackId="a"
           />
         </AreaChart>
       </ResponsiveContainer>

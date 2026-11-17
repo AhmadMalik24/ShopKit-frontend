@@ -6,13 +6,7 @@ import { DashboardHeaderActions } from "@/components/dashboard/dashboard-header-
 
 type DiscountStatus = "Active" | "Scheduled" | "Expired";
 type Discount = { name: string; type: "Percentage" | "Fixed amount"; value: string; usage: number; status: DiscountStatus; ends: string };
-const initialDiscounts: Discount[] = [
-  { name: "Summer Sale", type: "Percentage", value: "20%", usage: 1248, status: "Active", ends: "Ends Jul 31, 2026" },
-  { name: "WELCOME10", type: "Fixed amount", value: "$10", usage: 840, status: "Active", ends: "No end date" },
-  { name: "Flash Deal", type: "Percentage", value: "15%", usage: 642, status: "Active", ends: "Ends Jul 30, 2026" },
-  { name: "First Order", type: "Percentage", value: "10%", usage: 410, status: "Scheduled", ends: "Starts Aug 1, 2026" },
-  { name: "VIP Reward", type: "Fixed amount", value: "$20", usage: 280, status: "Expired", ends: "Ended Jun 30, 2026" },
-];
+const initialDiscounts: Discount[] = [];
 const statuses = ["All discounts", "Active", "Scheduled", "Expired"];
 
 function DiscountFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -55,12 +49,12 @@ export default function DiscountsPage() {
   const blank: Discount = { name: "", type: "Percentage", value: "10%", usage: 0, status: "Active", ends: "No end date" };
   return <main className="dashboard-content discounts-page">
     <header className="dashboard-header"><div className="dashboard-heading"><span className="dashboard-eyebrow"><i /> Growth workspace</span><h1>Discounts <span>✦</span></h1></div><DashboardHeaderActions /></header>
-    <div className="discounts-page-intro"><p>Create promotions, reward loyal customers, and track campaign performance.</p><button type="button" className="add-product-button" onClick={() => setShowCreate(true)}><Plus size={16} /> Create discount</button></div>
-    <section className="discount-stat-grid"><button className="discount-stat-card" onClick={() => setStatus("Active")}><span>Active discounts</span><strong>8</strong><small className="stat-good">Currently running</small></button><button className="discount-stat-card"><span>Total redemptions</span><strong>3,420</strong><small className="stat-good">↗ 18% this month</small></button><button className="discount-stat-card"><span>Revenue from offers</span><strong>$12,840</strong><small>Attributed sales</small></button></section>
-    <section className="discount-panel"><div className="discount-heading"><div><h2>Your promotions</h2><p>{visible.length} promotions shown · Select one to edit</p></div><button type="button" className="orders-export-button">Export CSV</button></div>
+    <div className="discounts-page-intro"><p>Create promotions, reward loyal customers, and track campaign performance.</p><button type="button" className="add-product-button" disabled title="Discounts are not yet supported" onClick={() => setShowCreate(true)}><Plus size={16} /> Create discount</button></div>
+    <section className="discount-stat-grid"><button className="discount-stat-card" onClick={() => setStatus("Active")}><span>Active discounts</span><strong>—</strong><small className="stat-good">Currently running</small></button><button className="discount-stat-card"><span>Total redemptions</span><strong>—</strong><small className="stat-good">Not available yet</small></button><button className="discount-stat-card"><span>Revenue from offers</span><strong>—</strong><small>Attributed sales</small></button></section>
+    <section className="discount-panel"><div className="discount-heading"><div><h2>Your promotions</h2><p>{visible.length} promotions shown · Select one to edit</p></div><button type="button" className="orders-export-button" disabled title="Discount exports are not supported yet">Export CSV</button></div>
       <div className="discount-toolbar"><label className="catalog-search"><Search size={16} /><input ref={searchRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search discount codes or campaigns" /><kbd>⌘K</kbd>{query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search"><X size={13} /></button>}</label><DiscountFilter value={status} onChange={setStatus} /></div>
       <div className="discount-table-wrap"><table className="discount-table"><thead><tr><th>Name</th><th>Type</th><th>Value</th><th>Usage</th><th>Status</th><th /></tr></thead><tbody>{visible.map((discount) => <tr key={discount.name} onClick={() => setEditing(discount)} tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter") setEditing(discount); }}><td><strong>{discount.name}</strong><small>{discount.ends}</small></td><td>{discount.type}</td><td><strong>{discount.value}</strong></td><td>{discount.usage.toLocaleString()}</td><td><span className={`discount-status ${discount.status.toLowerCase()}`}><i />{discount.status}</span></td><td><Edit3 size={14} /></td></tr>)}</tbody></table></div>
-      {visible.length === 0 && <p className="catalog-empty">No discounts match your search or status.</p>}
+      {visible.length === 0 && <p className="catalog-empty">Discounts will be available when your backend supports promotions.</p>}
     </section>
     {(editing || showCreate) && <div className="product-modal-layer" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) { setEditing(null); setShowCreate(false); } }}><DiscountForm discount={editing ?? blank} onClose={() => { setEditing(null); setShowCreate(false); }} onSave={save} /></div>}
   </main>;

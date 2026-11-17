@@ -12,18 +12,19 @@ import {
 } from "recharts";
 import type { PieSectorShapeProps } from "recharts/types/polar/Pie";
 
-const demographicsData = [
+const defaultDemographicsData = [
   { group: "18–30 years", visitors: 46, color: "var(--purple)" },
   { group: "30–45 years", visitors: 32, color: "var(--yellow)" },
   { group: "45–60 years", visitors: 18, color: "var(--cyan)" },
   { group: "60+ years", visitors: 4, color: "var(--muted)" },
 ];
 
-export function DemographicsPieChart() {
+export function DemographicsPieChart({ data, unavailable = false }: { data?: { group: string; visitors: number; color: string }[]; unavailable?: boolean }) {
+  const demographicsData = data?.length ? data : defaultDemographicsData;
   const [activeGroup, setActiveGroup] = React.useState(demographicsData[0].group);
-  const activeIndex = demographicsData.findIndex(
+  const activeIndex = Math.max(0, demographicsData.findIndex(
     (item) => item.group === activeGroup,
-  );
+  ));
 
   const renderPieShape = React.useCallback(
     ({ index, outerRadius = 0, ...props }: PieSectorShapeProps) => {
@@ -45,12 +46,14 @@ export function DemographicsPieChart() {
     [activeIndex],
   );
 
+  if (unavailable) return <div className="demographics-chart"><div className="demographics-chart-header"><div><p className="subtle-copy">{data ? "Customer mix" : "Age distribution"}</p><strong className="demographics-chart-title">Unavailable</strong></div></div><p className="subtle-copy">Customer age data is not collected.</p></div>;
+
   return (
     <div className="demographics-chart">
       <div className="demographics-chart-header">
         <div>
-          <p className="subtle-copy">Age distribution</p>
-          <strong className="demographics-chart-title">Visitors</strong>
+          <p className="subtle-copy">{data ? "Customer mix" : "Age distribution"}</p>
+          <strong className="demographics-chart-title">{data ? "Customers" : "Visitors"}</strong>
         </div>
         <select
           aria-label="Select demographic group"

@@ -18,11 +18,11 @@ const chartData = [
   { month: "June", desktop: 214, mobile: 140 },
 ];
 
-export function OrdersBarChart() {
+export function OrdersBarChart({ data }: { data?: { month: string; desktop: number; mobile: number }[] }) {
   return (
-    <div className="orders-chart" aria-label="Orders breakdown for January through June">
+    <div className="orders-chart" aria-label="Orders breakdown">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={chartData} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
+        <BarChart data={data ?? chartData} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="3 4" />
           <XAxis
             dataKey="month"
@@ -43,7 +43,7 @@ export function OrdersBarChart() {
             }}
             formatter={(value, name) => [
               Number(value).toLocaleString(),
-              name === "desktop" ? "Desktop" : "Mobile",
+              name === "desktop" ? "Orders" : "Previous period",
             ]}
           />
           <Bar dataKey="desktop" fill="var(--purple)" radius={4} />

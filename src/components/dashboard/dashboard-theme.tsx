@@ -1,59 +1,26 @@
 "use client";
 
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from "react";
-
+import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 type Theme = "light" | "dark";
-
-const DashboardThemeContext = createContext<{
-  theme: Theme;
-  toggleTheme: () => void;
-}>({
-  theme: "light",
-  toggleTheme: () => undefined,
-});
-
+const DashboardThemeContext = createContext<{ theme: Theme; toggleTheme: () => void }>({ theme: "light", toggleTheme: () => undefined });
+let memoryTheme: Theme | null = null;
+function getTheme(): Theme {
+  if (memoryTheme) return memoryTheme;
+  try { return window.localStorage.getItem("shopkit-theme") === "dark" ? "dark" : "light"; } catch { return "light"; }
+}
+function subscribe(listener: () => void) {
+  const storage = () => { memoryTheme = null; listener(); };
+  window.addEventListener("shopkit-theme-change", listener); window.addEventListener("storage", storage);
+  return () => { window.removeEventListener("shopkit-theme-change", listener); window.removeEventListener("storage", storage); };
+}
 export function DashboardThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("light");
-  const [hasLoadedPreference, setHasLoadedPreference] = useState(false);
-
-  useEffect(() => {
-    const savedTheme = window.localStorage.getItem("shopkit-theme");
-    if (savedTheme === "dark" || savedTheme === "light") {
-      setTheme(savedTheme);
-    }
-    setHasLoadedPreference(true);
-  }, []);
-
-  useEffect(() => {
-    if (!hasLoadedPreference) return;
-    window.localStorage.setItem("shopkit-theme", theme);
-    document.documentElement.dataset.shopkitTheme = theme;
-  }, [hasLoadedPreference, theme]);
-
-  return (
-    <DashboardThemeContext.Provider
-      value={{
-        theme,
-        toggleTheme: () =>
-          setTheme((current) => (current === "light" ? "dark" : "light")),
-      }}
-    >
-      <div
-        className={`dashboard-theme dashboard-theme-${theme}`}
-        data-theme-ready={hasLoadedPreference ? "true" : "false"}
-      >
-        {children}
-      </div>
-    </DashboardThemeContext.Provider>
-  );
+  const theme = useSyncExternalStore<Theme>(subscribe, getTheme, () => "light");
+  useEffect(() => { document.documentElement.dataset.shopkitTheme = theme; }, [theme]);
+  const toggleTheme = () => {
+    memoryTheme = getTheme() === "light" ? "dark" : "light";
+    try { window.localStorage.setItem("shopkit-theme", memoryTheme); } catch { /* In-memory theme still works when storage is blocked. */ }
+    window.dispatchEvent(new Event("shopkit-theme-change"));
+  };
+  return <DashboardThemeContext.Provider value={{ theme, toggleTheme }}><div className={`dashboard-theme dashboard-theme-${theme}`} data-theme-ready="true">{children}</div></DashboardThemeContext.Provider>;
 }
-
-export function useDashboardTheme() {
-  return useContext(DashboardThemeContext);
-}
+export function useDashboardTheme() { return useContext(DashboardThemeContext); }

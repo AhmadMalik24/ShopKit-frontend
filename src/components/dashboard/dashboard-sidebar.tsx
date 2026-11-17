@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { useSession } from "./backend-session";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
@@ -56,6 +57,7 @@ function NavigationLink({
 
 export function DashboardSidebar() {
   const pathname = usePathname();
+  const session = useSession();
 
   return (
     <aside className="dashboard-sidebar">
@@ -65,10 +67,10 @@ export function DashboardSidebar() {
       </Link>
 
       <div className="store-switcher">
-        <span className="store-avatar">N</span>
+        <span className="store-avatar">{session?.tenant?.name?.charAt(0) || "S"}</span>
         <span>
-          <strong>Northstar Goods</strong>
-          <small>northstar.shopkit.co</small>
+          <strong>{session?.tenant?.name || "Your store"}</strong>
+          <small>{session?.tenant?.slug || "Store workspace"}</small>
         </span>
       </div>
 
@@ -98,15 +100,12 @@ export function DashboardSidebar() {
 
       <div className="profile-card">
         <Avatar className="profile-avatar">
-          <AvatarImage
-            src="https://github.com/Adityakishore0.png"
-            alt="Ahmad Malik"
-          />
-          <AvatarFallback>AM</AvatarFallback>
+
+          <AvatarFallback>{session?.user.name.slice(0, 2).toUpperCase()}</AvatarFallback>
         </Avatar>
         <span>
-          <strong>Ahmad Malik</strong>
-          <small>Starter · 12 days left</small>
+          <strong>{session?.user.name}</strong>
+          <small>{session?.user.email}</small>
         </span>
       </div>
     </aside>

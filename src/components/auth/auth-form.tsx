@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, Mail, Store, User } from "lucide-react";
 import { FormEvent, useState } from "react";
 
+import { api, setAccessToken, type Identity } from "@/lib/api";
+
 type AuthMode = "login" | "signup";
-const demoEmail = "demo@shopkit.com";
-const demoPassword = "shopkit123";
 
 export function AuthForm({ mode }: { mode: AuthMode }) {
   const router = useRouter();
@@ -16,8 +16,11 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  const [pending, setPending] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const formData = new FormData(event.currentTarget);
     const email = String(formData.get("email") ?? "").trim();
     const password = String(formData.get("password") ?? "");
@@ -37,8 +40,15 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
       return;
     }
 
-    window.localStorage.setItem("shopkit-session", JSON.stringify({ email, signedInAt: new Date().toISOString() }));
-    router.push("/dashboard");
+    setError("");
+    setPending(true);
+    try {
+      const payload = isSignup ? { email, password, name: String(formData.get("name") ?? "").trim(), store_name: String(formData.get("store_name") ?? "").trim() } : { email, password };
+      const result = await api<Identity & { accessToken: string }>(isSignup ? "/auth/register" : "/auth/login", { method: "POST", body: JSON.stringify(payload) }, false);
+      setAccessToken(result.accessToken);
+      router.replace("/dashboard");
+    } catch (error) { setError(error instanceof Error ? error.message : "Unable to sign in."); }
+    finally { setPending(false); }
   }
 
   return (
@@ -76,16 +86,17 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             {isSignup && (
               <label>
                 Full name
-                <span className="auth-input"><User size={16} /><input name="name" autoComplete="name" placeholder="Ahmad Malik" required /></span>
+                <span className="auth-input"><User size={16} /><input name="name" minLength={3} maxLength={30} autoComplete="name" placeholder="Ahmad Malik" required /></span>
               </label>
             )}
+            {isSignup && <label>Store name<span className="auth-input"><Store size={16} /><input name="store_name" minLength={3} maxLength={50} required placeholder="Your store" /></span></label>}
             <label>
               Work email
-              <span className="auth-input"><Mail size={16} /><input name="email" type="email" autoComplete="email" defaultValue={isSignup ? undefined : demoEmail} placeholder="you@company.com" required /></span>
+              <span className="auth-input"><Mail size={16} /><input name="email" type="email" autoComplete="email"  placeholder="you@company.com" required /></span>
             </label>
             <label>
               Password
-              <span className="auth-input"><LockKeyhole size={16} /><input name="password" type={showPassword ? "text" : "password"} autoComplete={isSignup ? "new-password" : "current-password"} defaultValue={isSignup ? undefined : demoPassword} placeholder="••••••••" required minLength={6} /><button type="button" className="auth-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span>
+              <span className="auth-input"><LockKeyhole size={16} /><input name="password" type={showPassword ? "text" : "password"} autoComplete={isSignup ? "new-password" : "current-password"}  placeholder="••••••••" required minLength={6} /><button type="button" className="auth-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span>
             </label>
             {isSignup && (
               <label>
@@ -93,10 +104,8 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                 <span className="auth-input"><LockKeyhole size={16} /><input name="confirmPassword" type={showConfirmPassword ? "text" : "password"} autoComplete="new-password" placeholder="••••••••" required minLength={6} /><button type="button" className="auth-password-toggle" onClick={() => setShowConfirmPassword((value) => !value)} aria-label={showConfirmPassword ? "Hide confirmation password" : "Show confirmation password"}>{showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span>
               </label>
             )}
-            {!isSignup && <div className="auth-form-options"><label className="auth-checkbox"><input type="checkbox" /> <span>Remember me</span></label><button type="button" className="auth-text-button">Forgot password?</button></div>}
-            {!isSignup && <p className="auth-demo-note">Demo access is prefilled for testing: <strong>{demoEmail}</strong> · <strong>{demoPassword}</strong></p>}
             {error && <p className="auth-error" role="alert">{error}</p>}
-            <button type="submit" className="auth-submit">{isSignup ? "Create workspace" : "Sign in to ShopKit"} <ArrowRight size={16} /></button>
+            <button type="submit" disabled={pending} className="auth-submit">{pending ? "Connecting…" : isSignup ? "Create workspace" : "Sign in to ShopKit"} <ArrowRight size={16} /></button>
           </form>
 
           <p className="auth-switch">{isSignup ? "Already have an account?" : "New to ShopKit?"} <Link href={isSignup ? "/login" : "/signup"}>{isSignup ? "Sign in" : "Create an account"}</Link></p>

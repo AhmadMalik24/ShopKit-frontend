@@ -2,17 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, Search, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { exportCsv } from "@/lib/csv";
+import { useStoreReports } from "@/hooks/use-store-reports";
+import { StoreResourceStatus } from "@/hooks/use-store-resource";
+import { RevenueAreaChart } from "@/components/dashboard/revenue-area-chart";
+import { money } from "@/lib/api";
 import { DashboardHeaderActions } from "@/components/dashboard/dashboard-header-actions";
 
 const ranges = ["This year", "Last 30 days", "Last 90 days"];
-const sources: Array<[string, number, "purple" | "cyan"]> = [
-  ["Organic Search", 52, "purple"],
-  ["Direct", 28, "purple"],
-  ["Social Media", 12, "cyan"],
-  ["Referral", 8, "cyan"],
-];
-const topProducts: Array<[string, string, number]> = [["Ceramic Mug", "$4,240", 100], ["Leather Backpack", "$3,120", 74], ["Wireless Earbuds", "$2,680", 63], ["Desk Lamp", "$2,190", 52]];
-
 function RangeMenu({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -25,7 +23,11 @@ function RangeMenu({ value, onChange }: { value: string; onChange: (value: strin
 }
 
 export default function AnalyticsPage() {
+  const router = useRouter();
   const [range, setRange] = useState(ranges[0]);
+  const reports = useStoreReports(range);
+  const sources: Array<[string, number, "purple" | "cyan"]> = [];
+  const topProducts: Array<[string, string, number]> = reports.topProducts.map(p => [p.title, p.price, reports.revenue ? Number(p.price.replace(/[^0-9.]/g, "")) / reports.revenue * 100 : 0]);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -36,13 +38,13 @@ export default function AnalyticsPage() {
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
   }, []);
-  return <main className="dashboard-content analytics-page">
+  return <main className="dashboard-content analytics-page"><StoreResourceStatus error={reports.resource.error} loading={reports.resource.loading} retry={() => void reports.resource.reload()} />
     <header className="dashboard-header"><div className="dashboard-heading"><span className="dashboard-eyebrow"><i /> Intelligence workspace</span><h1>Analytics <span>✦</span></h1></div><DashboardHeaderActions /></header>
-    <div className="analytics-page-intro"><p>Explore sales, traffic, conversion, and product performance.</p><div className="analytics-actions"><label className="analytics-search"><Search size={15} /><input ref={searchRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search reports..." /><kbd>⌘K</kbd>{query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search"><X size={13} /></button>}</label><button type="button" className="analytics-export"><Download size={14} /> Export</button></div></div>
-    <section className="analytics-stat-grid"><button className="analytics-stat-card"><span>Total revenue</span><strong>$24,780</strong><small className="stat-good">↑ 24.6%</small></button><button className="analytics-stat-card"><span>Total orders</span><strong>1,240</strong><small className="stat-good">↑ 12.1%</small></button><button className="analytics-stat-card"><span>Conversion rate</span><strong>3.8%</strong><small className="stat-good">↑ 0.6%</small></button><button className="analytics-stat-card"><span>Avg. order value</span><strong>$42.80</strong><small className="stat-good">↑ 4.2%</small></button></section>
-    <section className="analytics-main-grid"><article className="analytics-chart-card"><div className="analytics-card-heading"><div><h2>Revenue over time</h2><p>{range} performance</p></div><RangeMenu value={range} onChange={setRange} /></div><div className="analytics-chart"><div className="analytics-grid-lines" /><svg viewBox="0 0 680 250" role="img" aria-label="Revenue over time chart"><defs><linearGradient id="analyticsFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--purple)" stopOpacity=".4" /><stop offset="100%" stopColor="var(--purple)" stopOpacity=".02" /></linearGradient></defs><path d="M0 210 C70 155 100 180 150 145 S245 175 300 105 S395 125 450 78 S545 95 600 42 S650 62 680 28 L680 250 L0 250Z" fill="url(#analyticsFill)" /><path d="M0 210 C70 155 100 180 150 145 S245 175 300 105 S395 125 450 78 S545 95 600 42 S650 62 680 28" fill="none" stroke="var(--purple)" strokeWidth="4" strokeLinecap="round" /><path d="M0 226 C70 190 100 198 150 173 S245 195 300 155 S395 165 450 135 S545 145 600 112 S650 125 680 98" fill="none" stroke="var(--yellow)" strokeWidth="2" strokeDasharray="6 7" /></svg><div className="analytics-chart-labels"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span></div></div><div className="analytics-legend"><span><i className="purple-dot" />Current period</span><span><i className="yellow-dot" />Previous period</span></div></article>
-      <article className="analytics-side-card"><div className="analytics-card-heading"><div><h2>Traffic sources</h2><p>Where visitors come from</p></div></div>{sources.map(([name, percent, tone]) => <div className="traffic-source" key={name}><div><strong>{name}</strong><b>{percent}%</b></div><div className="traffic-track"><span className={tone} style={{ width: `${percent}%` }} /></div></div>)}</article>
+    <div className="analytics-page-intro"><p>Explore sales, traffic, conversion, and product performance.</p><div className="analytics-actions"><label className="analytics-search"><Search size={15} /><input ref={searchRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search reports..." /><kbd>⌘K</kbd>{query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search"><X size={13} /></button>}</label><button type="button" className="analytics-export" onClick={() => exportCsv("analytics.csv", ["Date", "Paid revenue", "Previous period revenue"], reports.chart.map(day => [day.date, day.desktop, day.mobile]))}><Download size={14} /> Export</button></div></div>
+    <section className="analytics-stat-grid"><button className="analytics-stat-card"><span>Total revenue</span><strong>{money(reports.revenue)}</strong><small className="stat-good">Paid orders</small></button><button className="analytics-stat-card"><span>Total orders</span><strong>{reports.orders.length}</strong><small className="stat-good">Selected period</small></button><button className="analytics-stat-card"><span>Conversion rate</span><strong>—</strong><small className="stat-good">Traffic unavailable</small></button><button className="analytics-stat-card"><span>Avg. order value</span><strong>{money(reports.averageOrderValue)}</strong><small className="stat-good">Paid orders only</small></button></section>
+    <section className="analytics-main-grid"><article className="analytics-chart-card"><div className="analytics-card-heading"><div><h2>Revenue over time</h2><p>{range} performance</p></div><RangeMenu value={range} onChange={setRange} /></div><div className="analytics-chart"><div className="analytics-grid-lines" /><RevenueAreaChart range={range} data={reports.chart} /><div className="analytics-chart-labels">{reports.chart.filter((_,index) => index % Math.max(1, Math.floor(reports.chart.length / 8)) === 0).slice(0,8).map(day => <span key={day.date}>{new Date(`${day.date}T12:00:00`).toLocaleDateString(undefined, {month:"short",day:"numeric"})}</span>)}</div></div><div className="analytics-legend"><span><i className="purple-dot" />Current period</span><span><i className="yellow-dot" />Previous period</span></div></article>
+      <article className="analytics-side-card"><div className="analytics-card-heading"><div><h2>Traffic sources</h2><p>Traffic tracking is not available yet.</p></div></div>{sources.map(([name, percent, tone]) => <div className="traffic-source" key={name}><div><strong>{name}</strong><b>{percent}%</b></div><div className="traffic-track"><span className={tone} style={{ width: `${percent}%` }} /></div></div>)}</article>
     </section>
-    <section className="top-products-card"><div className="analytics-card-heading"><div><h2>Top products</h2><p>Revenue contribution by product</p></div><button type="button" className="analytics-link">View products →</button></div>{topProducts.filter(([name]) => !query || name.toLowerCase().includes(query.toLowerCase())).map(([name, amount, width]) => <div className="top-product-row" key={name}><div><strong>{name}</strong><b>{amount}</b></div><div className="traffic-track"><span style={{ width: `${width}%` }} /></div></div>)}</section>
+    <section className="top-products-card"><div className="analytics-card-heading"><div><h2>Top products</h2><p>Revenue contribution by product</p></div><button type="button" className="analytics-link" onClick={() => router.push("/dashboard/products")}>View products →</button></div>{topProducts.filter(([name]) => !query || name.toLowerCase().includes(query.toLowerCase())).map(([name, amount, width]) => <div className="top-product-row" key={name}><div><strong>{name}</strong><b>{amount}</b></div><div className="traffic-track"><span style={{ width: `${width}%` }} /></div></div>)}</section>
   </main>;
 }

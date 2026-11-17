@@ -1,0 +1,11 @@
+{
+  "syntheticApis": true,
+  "exactDraftRetry": true,
+  "nameRestored": true,
+  "revisionConflict": true,
+  "noLiveWrites": true,
+  "unsuccessfulPaymentStops": true,
+  "completedPayment": true,
+  "runtimeErrors": [],
+  "protocolErrors": []
+}

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+const source=ts.transpileModule(readFileSync(new URL('../src/lib/invoices.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {invoiceMoney,invoiceFilename,invoiceShareData}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const receipt={id:'in_real',number:'INV-001',amountPaidCents:2900,currency:'usd',description:'Pro monthly',hostedInvoiceUrl:'https://invoice.stripe.com/i/real'};
+test('receipts use the actual paid amount and currency, including zero-due invoices',()=>{assert.equal(invoiceMoney(2900,'usd'),'$29.00');assert.equal(invoiceMoney(0,'usd'),'$0.00');assert.equal(invoiceMoney(1200,'jpy'),'¥1,200');});
+test('receipt filenames cannot inject paths or headers',()=>{assert.equal(invoiceFilename({id:'in_real',number:'../invoice\r\n.pdf'}),'___invoice___pdf.pdf');});
+test('share data uses the genuine receipt and only allows HTTPS Stripe invoice links',()=>{const data=invoiceShareData(receipt);assert.equal(data.url,receipt.hostedInvoiceUrl);assert.match(data.text,/\$29\.00 paid/);for(const url of ['javascript:alert(1)','https://stripe.com.attacker.test/receipt','https://user:password@invoice.stripe.com/receipt'])assert.equal(invoiceShareData({...receipt,hostedInvoiceUrl:url}).url,undefined);});

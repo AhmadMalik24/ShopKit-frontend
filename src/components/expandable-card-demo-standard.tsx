@@ -63,7 +63,10 @@ export default function ExpandableCardDemo({
   presentation = "list",
 }: ExpandableCardDemoProps) {
   const [active, setActive] = useState<ExpandableCardItem | null>(null);
-  const [stack, setStack] = useState([...cards]);
+  const [stackOffset, setStackOffset] = useState(0);
+  // Derive the visible stack from current API data, including the initial empty list.
+  const offset = cards.length ? stackOffset % cards.length : 0;
+  const stack = [...cards.slice(offset), ...cards.slice(0, offset)];
   const lastWheelRef = useRef(0);
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -84,12 +87,8 @@ export default function ExpandableCardDemo({
   useOutsideClick(ref, () => setActive(null));
 
   const cycleStack = (direction: 1 | -1) => {
-    setStack((current) => {
-      const next = [...current];
-      if (direction === 1) next.push(next.shift()!);
-      else next.unshift(next.pop()!);
-      return next;
-    });
+    if (cards.length < 2) return;
+    setStackOffset(current => (current + direction + cards.length) % cards.length);
   };
 
   const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
@@ -170,7 +169,7 @@ export default function ExpandableCardDemo({
           onWheel={handleWheel}
           aria-label="Top selling products. Drag or scroll horizontally to browse."
         >
-          <div className="product-stack-hint">Drag or scroll to browse <span>↔</span></div>
+          <div className="product-stack-hint">{stack.length ? <>Drag or scroll to browse <span>↔</span></> : "No product sales yet"}</div>
           {stack.map((card, index) => (
             <motion.button
               type="button"
