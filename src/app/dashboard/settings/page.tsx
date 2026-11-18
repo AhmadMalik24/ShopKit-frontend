@@ -1,4 +1,6 @@
 "use client";
+import { settingsSchema } from "@/validation/settings";
+import { validateForm } from "@/validation/validate";
 
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ImagePlus, Mail, Palette, Phone, Save, Store, Upload } from "lucide-react";
@@ -43,7 +45,7 @@ export default function SettingsPage() {
   const save = async () => {
     if (saving) return;
     setSaving(true);
-    try { await api("/tenants/me", { method: "PUT", body: JSON.stringify({ name: settings.name, contact_email: settings.email || null, whatsapp_number: settings.phone || null, primary_color: settings.primary, secondary_color: settings.accent }) }); setSaved(true); await resource.reload(); }
+    try { await api("/tenants/me", { method: "PUT", body: JSON.stringify(validateForm(settingsSchema, { name: settings.name, contact_email: settings.email || null, whatsapp_number: settings.phone || null, primary_color: settings.primary, secondary_color: settings.accent })) }); setSaved(true); await resource.reload(); }
     catch (error) { resource.setError(error instanceof Error ? error.message : "Unable to save settings."); }
     finally { setSaving(false); }
   };

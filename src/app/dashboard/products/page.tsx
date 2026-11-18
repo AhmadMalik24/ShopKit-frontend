@@ -6,7 +6,8 @@ import {
   SlidersHorizontal, Table2, X,
 } from "lucide-react";
 import { useStoreResource, StoreResourceStatus } from "@/hooks/use-store-resource";
-import { parseProductPrice } from "@/lib/product-price";
+import { productSchema } from "@/validation/product";
+import { validateForm } from "@/validation/validate";
 import { api, money, type Product as ApiProduct } from "@/lib/api";
 import { useSubscription } from "@/components/dashboard/subscription-provider";
 import { DashboardHeaderActions } from "@/components/dashboard/dashboard-header-actions";
@@ -127,7 +128,8 @@ export default function ProductsPage() {
     if (saving) return;
     setSaving(true);
     try {
-      await api(isNew ? "/products" : `/products/${product.id}`, { method: isNew ? "POST" : "PUT", body: JSON.stringify({ name: product.name, description: product.description || "", category: product.category, price: parseProductPrice(product.price), is_available: product.status === "Active" }) });
+      const payload = validateForm(productSchema, { name: product.name, description: product.description || "", category: product.category, price: product.price, is_available: product.status === "Active" });
+      await api(isNew ? "/products" : `/products/${product.id}`, { method: isNew ? "POST" : "PUT", body: JSON.stringify(payload) });
       setEditorProduct(null); setSelectedProduct(null); await resource.reload();
     } catch (error) { resource.setError(error instanceof Error ? error.message : "Unable to save product."); }
     finally { setSaving(false); }

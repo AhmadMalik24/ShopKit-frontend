@@ -1,4 +1,6 @@
 "use client";
+import { domainSchema } from "@/validation/domain";
+import { validateForm } from "@/validation/validate";
 
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, Globe2, Plus, Search, ShieldCheck, X } from "lucide-react";
@@ -19,13 +21,11 @@ function DomainModal({ onClose, onConnect }: { onClose: () => void; onConnect: (
   const [saving, setSaving] = useState(false);
   const submit = async () => {
     if (saving) return;
-    const value = domain.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
-    if (!value || !value.includes(".")) {
-      setError("Enter a valid domain, such as www.yourstore.com.");
-      return;
-    }
-    setSaving(true);
-    try { await onConnect(value); } catch (error) { setError(error instanceof Error ? error.message : "Unable to connect domain."); }
+    try {
+      const value = validateForm(domainSchema, domain);
+      setSaving(true);
+      await onConnect(value);
+    } catch (error) { setError(error instanceof Error ? error.message : "Unable to connect domain."); }
     finally { setSaving(false); }
   };
   return <section className="domains-modal" role="dialog" aria-modal="true" aria-labelledby="domain-modal-title">
