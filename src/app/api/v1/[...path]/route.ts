@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
-
+import { ipAddress } from "@vercel/functions";
+import { isIP } from "node:net";
+export const runtime = "nodejs";
 // Keep backend cookies on their documented /api/v1/auth path and avoid browser CORS.
 async function proxy(
   request: NextRequest,
@@ -12,6 +14,18 @@ async function proxy(
     base,
   );
   target.search = request.nextUrl.search;
+  if (
+    process.env.VERCEL === "1" &&
+    (target.protocol !== "https:" || target.username || target.password)
+  ) {
+    return Response.json(
+      {
+        success: false,
+        error: "Invalid production backend configuration.",
+      },
+      { status: 503 },
+    );
+  }
   if (target.origin === request.nextUrl.origin) {
     return Response.json(
       {
@@ -43,6 +57,28 @@ async function proxy(
   ]) {
     const value = request.headers.get(key);
     if (value) headers.set(key, value);
+  }
+  if (process.env.VERCEL === "1") {
+    const proxySecret = process.env.INTERNAL_PROXY_SECRET;
+    const clientIp = ipAddress(request);
+
+    if (
+      !proxySecret ||
+      !/^[a-f0-9]{64}$/.test(proxySecret) ||
+      !clientIp ||
+      isIP(clientIp) === 0
+    ) {
+      return Response.json(
+        {
+          success: false,
+          error: "Proxy identity configuration unavailable.",
+        },
+        { status: 503 },
+      );
+    }
+
+    headers.set("X-ShopKit-Client-IP", clientIp);
+    headers.set("X-ShopKit-Proxy-Secret", proxySecret);
   }
   try {
     const upstream = await fetch(target, {
