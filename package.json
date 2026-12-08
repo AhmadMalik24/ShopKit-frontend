@@ -12,6 +12,7 @@
     "@base-ui/react": "^1.9.0",
     "@stripe/react-stripe-js": "^5.4.0",
     "@stripe/stripe-js": "^8.9.0",
+    "@vercel/functions": "^3.12.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
