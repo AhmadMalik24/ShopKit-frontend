@@ -1,7 +1,8 @@
 "use client";
+import { errorMessage } from "@/lib/errors";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "@/lib/api";
+import { api, updateSessionSubscription } from "@/lib/api";
 import type { Subscription } from "@/lib/billing";
 import { createSubscriptionVerifier, type BillingOperation, type PendingSubscriptionPayment, type VerificationPhase } from "@/lib/subscription-verification";
 import { useSession } from "./backend-session";
@@ -23,17 +24,29 @@ const SubscriptionContext = createContext<{
 export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const identity = useSession();
   const storageKey = `shopkit-pending-subscription:${identity?.user.email}:${identity?.tenant?.slug}`;
-  const [subscription, setSubscription] = useState<Subscription | null>(null);
-  const [checkedAt, setCheckedAt] = useState(0);
-  const current = useRef<Subscription | null>(null);
+  const initial = identity?.tenant?.subscription ?? null;
+  const initialCheckedAt = initial ? identity?.sessionCheckedAt ?? 0 : 0;
+  const [subscription, setSubscription] = useState<Subscription | null>(initial);
+  const [checkedAt, setCheckedAt] = useState(initialCheckedAt);
+  const lastChecked = useRef(initialCheckedAt);
+  const lastAttempt = useRef(0);
+  const refreshInFlight = useRef<Promise<void> | null>(null);
+  const current = useRef<Subscription | null>(initial);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initial);
   const [verification, setVerification] = useState<VerificationPhase>("idle");
   const [verificationMessage, setVerificationMessage] = useState("");
   const verifier = useRef<ReturnType<typeof createSubscriptionVerifier> | null>(null);
   const targetRef = useRef<PendingSubscriptionPayment | null>(null);
   const revision = useRef(0);
   const mounted = useRef(false);
+
+  const applySubscription = useCallback((value: Subscription) => {
+    const now = Date.now();
+    current.current = value; lastChecked.current = now;
+    setSubscription(value); setCheckedAt(now); setError("");
+    updateSessionSubscription(value);
+  }, []);
 
   const clearStored = useCallback(() => {
     try { window.sessionStorage.removeItem(storageKey); } catch { /* In-memory verification still works. */ }
@@ -84,11 +97,11 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
         setVerification(phase);
         // On a reload there is no in-memory snapshot; show the backend's current
         // state once, then keep it until the specific purchased plan is verified.
-        if (!current.current && value) { current.current = value; setSubscription(value); setCheckedAt(Date.now()); }
+        if (!current.current && value) { applySubscription(value); }
       },
       onStopped: (operation, phase) => {
         if (!mounted.current) return;
-        current.current = operation.subscription; setSubscription(operation.subscription); setCheckedAt(Date.now()); setError("");
+        applySubscription(operation.subscription);
         setVerification(phase);
         const reason = operation.reason.replaceAll("_", " ");
         setVerificationMessage(phase === "review"
@@ -104,33 +117,46 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       },
       onConfirmed: value => {
         if (!mounted.current) return;
-        current.current = value; setSubscription(value); setCheckedAt(Date.now()); setError("");
+        applySubscription(value);
         setVerification("confirmed"); targetRef.current = null;
         clearStored(); verifier.current = null;
       },
     });
     verifier.current = instance;
     void instance.check();
-  }, [clearStored, rememberPayment, storageKey]);
+  }, [clearStored, rememberPayment, storageKey, applySubscription]);
 
   const refresh = useCallback(async (background = false) => {
     if (targetRef.current && !verifier.current && !(background && targetRef.current.paused)) beginVerification();
     if (verifier.current) { await verifier.current.check(); return; }
+    const now = Date.now();
+    const value = current.current;
+    const expiry = value?.status === "trialing" ? value.trialEndsAt : value?.currentPeriodEnd;
+    const expired = !!value?.access.canUseWorkspace && !!expiry && Date.parse(expiry) <= now;
+    if (background && value && !expired && now - lastChecked.current < 60_000) return;
+    if (refreshInFlight.current) return refreshInFlight.current;
+    if (background && now - lastAttempt.current < 5_000) return;
+    lastAttempt.current = now;
     const version = ++revision.current;
-    if (!current.current) setLoading(true);
-    try {
-      const value = await api<Subscription>("/billing/subscription");
-      if (!mounted.current || version !== revision.current) return;
-      current.current = value; setSubscription(value); setCheckedAt(Date.now()); setError("");
-    } catch (error) {
-      if (!mounted.current || version !== revision.current) return;
-      // An unavailable verification request must never erase the current plan.
-      setError(error instanceof Error ? error.message : "Unable to check subscription access.");
-    } finally { if (mounted.current && version === revision.current) setLoading(false); }
-  }, [beginVerification]);
+    if (!value) setLoading(true);
+    const pending = (async () => {
+      try {
+        const subscription = await api<Subscription>("/billing/subscription");
+        if (!mounted.current || version !== revision.current) return;
+        applySubscription(subscription);
+      } catch (error) {
+        if (!mounted.current || version !== revision.current) return;
+        setError(errorMessage(error, "Unable to check subscription access."));
+      } finally {
+        if (mounted.current && version === revision.current) setLoading(false);
+      }
+    })().finally(() => { if (refreshInFlight.current === pending) refreshInFlight.current = null; });
+    refreshInFlight.current = pending;
+    return pending;
+  }, [beginVerification, applySubscription]);
 
   const dispose = useCallback(() => {
-    mounted.current = false; revision.current++;
+    mounted.current = false; revision.current++; refreshInFlight.current = null;
     verifier.current?.stop(); verifier.current = null;
   }, []);
   useEffect(() => {
@@ -154,10 +180,13 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       void refresh(true);
     }
     const focus = () => { if (document.visibilityState === "visible") void refresh(true); };
+    const accessChanged = () => { void refresh(); };
+    window.addEventListener("shopkit-access-changed", accessChanged);
     window.addEventListener("focus", focus);
     document.addEventListener("visibilitychange", focus);
     return () => {
       dispose();
+      window.removeEventListener("shopkit-access-changed", accessChanged);
       window.removeEventListener("focus", focus);
       document.removeEventListener("visibilitychange", focus);
     };

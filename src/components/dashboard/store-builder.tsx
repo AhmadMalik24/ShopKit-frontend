@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/errors";
 
 import { api, ApiError } from "@/lib/api";
 import { useSession } from "./backend-session";
@@ -327,7 +328,7 @@ export default function StoreBuilder() {
       setRetryRequired(!rejected);
       setSaveError(error instanceof ApiError && ["draft_revision_conflict", "idempotency_key_conflict"].includes(error.code || "")
         ? "This draft conflicts with another save. Your local edits are retained. Download your edits before loading the server draft."
-        : rejected ? `${error.message} Your edits are retained. Correct them and save again.` : `${error instanceof Error ? error.message : "Unable to save your store."} Retry confirms the same saved request; your edits are retained.`);
+        : rejected ? `${error.message} Your edits are retained. Correct them and save again.` : `${errorMessage(error, "Unable to save your store.")} Retry confirms the same saved request; your edits are retained.`);
     } finally { setSaving(false); }
   };
 

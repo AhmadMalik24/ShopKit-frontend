@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/errors";
 import { settingsSchema } from "@/validation/settings";
 import { validateForm } from "@/validation/validate";
 
@@ -28,10 +29,10 @@ export default function SettingsPage() {
   const catalog = useStoreResource<Product[]>("/products", []);
   const { subscription } = useSubscription();
   const [saving, setSaving] = useState(false);
+  const edited = useRef(false);
   useEffect(() => {
     // Hydrate the editable form from a completed external store request.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (resource.data) setSettings(current => ({ ...current, name: resource.data!.name, email: resource.data!.contact_email || "", phone: resource.data!.whatsapp_number || "", primary: resource.data!.primary_color, accent: resource.data!.secondary_color }));
+    if (resource.data && !edited.current) setSettings(current => ({ ...current, name: resource.data!.name, email: resource.data!.contact_email || "", phone: resource.data!.whatsapp_number || "", primary: resource.data!.primary_color, accent: resource.data!.secondary_color }));
   }, [resource.data]);
   const [saved, setSaved] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -41,12 +42,12 @@ export default function SettingsPage() {
     };
     document.addEventListener("keydown", handleKey); return () => document.removeEventListener("keydown", handleKey);
   }, []);
-  const update = <K extends keyof Settings>(key: K, value: Settings[K]) => { setSettings((current) => ({ ...current, [key]: value })); setSaved(false); };
+  const update = <K extends keyof Settings>(key: K, value: Settings[K]) => { edited.current = true; setSettings((current) => ({ ...current, [key]: value })); setSaved(false); };
   const save = async () => {
     if (saving) return;
     setSaving(true);
-    try { await api("/tenants/me", { method: "PUT", body: JSON.stringify(validateForm(settingsSchema, { name: settings.name, contact_email: settings.email || null, whatsapp_number: settings.phone || null, primary_color: settings.primary, secondary_color: settings.accent })) }); setSaved(true); await resource.reload(); }
-    catch (error) { resource.setError(error instanceof Error ? error.message : "Unable to save settings."); }
+    try { await api("/tenants/me", { method: "PUT", body: JSON.stringify(validateForm(settingsSchema, { name: settings.name, contact_email: settings.email || null, whatsapp_number: settings.phone || null, primary_color: settings.primary, secondary_color: settings.accent })) }); setSaved(true); edited.current = false; await resource.reload(); }
+    catch (error) { resource.setError(errorMessage(error, "Unable to save settings.")); }
     finally { setSaving(false); }
   };
   return <main className="dashboard-content settings-page"><StoreResourceStatus error={resource.error} loading={resource.loading} retry={() => void resource.reload()} />

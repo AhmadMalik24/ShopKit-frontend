@@ -48,7 +48,10 @@ type RevenueAreaChartProps = {
   data?: { date: string; desktop: number; mobile: number }[];
 };
 
-export function RevenueAreaChart({ range, data }: RevenueAreaChartProps) {
+const dateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const numberFormatter = new Intl.NumberFormat();
+
+export const RevenueAreaChart = React.memo(function RevenueAreaChart({ range, data }: RevenueAreaChartProps) {
   const visibleData = React.useMemo(() => {
     if (data) return data;
     if (range === "Week") {
@@ -61,6 +64,13 @@ export function RevenueAreaChart({ range, data }: RevenueAreaChartProps) {
 
     return chartData.slice(-30);
   }, [range, data]);
+  const dateLabels = React.useMemo(() => new Map(visibleData.map(day => [
+    day.date, dateFormatter.format(new Date(`${day.date}T12:00:00`)),
+  ])), [visibleData]);
+  const formatDate = React.useCallback((value: unknown) => {
+    const date = String(value);
+    return dateLabels.get(date) ?? dateFormatter.format(new Date(`${date}T12:00:00`));
+  }, [dateLabels]);
 
   return (
     <div className="revenue-chart" aria-label="Revenue chart">
@@ -84,12 +94,7 @@ export function RevenueAreaChart({ range, data }: RevenueAreaChartProps) {
             tickMargin={8}
             minTickGap={28}
             tick={{ fill: "var(--muted)", fontSize: 9 }}
-            tickFormatter={(value: string) =>
-              new Date(`${value}T12:00:00`).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              })
-            }
+            tickFormatter={formatDate}
           />
           <Tooltip
             cursor={{ stroke: "var(--purple)", strokeDasharray: "3 3" }}
@@ -100,14 +105,9 @@ export function RevenueAreaChart({ range, data }: RevenueAreaChartProps) {
               borderRadius: 8,
               fontSize: 10,
             }}
-            labelFormatter={(value) =>
-              new Date(`${String(value)}T12:00:00`).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              })
-            }
+            labelFormatter={formatDate}
             formatter={(value, name) => [
-              `$${Number(value).toLocaleString()}`,
+              `$${numberFormatter.format(Number(value))}`,
               name === "desktop" ? "Revenue" : "Previous period",
             ]}
           />
@@ -130,4 +130,4 @@ export function RevenueAreaChart({ range, data }: RevenueAreaChartProps) {
       </ResponsiveContainer>
     </div>
   );
-}
+});

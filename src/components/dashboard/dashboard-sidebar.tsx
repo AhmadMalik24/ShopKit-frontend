@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useSession } from "./backend-session";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
   Globe2,
@@ -14,6 +15,8 @@ import {
   Tags,
   Users,
   WalletCards,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 
 const workspaceLinks = [
@@ -44,9 +47,43 @@ function NavigationLink({
   active: boolean;
 }) {
   const Icon = icon;
+  const router = useRouter();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestedAt = useRef<number | null>(null);
+  const cancelPrefetch = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+
+  const schedulePrefetch = () => {
+    if (active || (requestedAt.current !== null && Date.now() - requestedAt.current < 60_000) || timer.current !== null || !["/dashboard/orders", "/dashboard/products"].includes(href)) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      requestedAt.current = Date.now();
+      try {
+        router.prefetch(href);
+      } catch {
+        // An optional prefetch failure must never block normal navigation.
+        requestedAt.current = null;
+      }
+    }, 200);
+  };
+
+  useEffect(() => cancelPrefetch, [active, href, cancelPrefetch]);
 
   return (
-    <Link className={`sidebar-link${active ? " active" : ""}`} href={href}>
+    <Link
+      className={`sidebar-link${active ? " active" : ""}`}
+      href={href}
+      aria-label={label}
+      title={label}
+      prefetch={false}
+      onMouseEnter={schedulePrefetch}
+      onMouseLeave={cancelPrefetch}
+      onFocus={schedulePrefetch}
+      onBlur={cancelPrefetch}
+      onClick={cancelPrefetch}
+    >
       <span className="sidebar-icon" aria-hidden="true">
         <Icon size={17} strokeWidth={1.8} />
       </span>
@@ -58,10 +95,22 @@ function NavigationLink({
 export function DashboardSidebar() {
   const pathname = usePathname();
   const session = useSession();
+  const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <aside className="dashboard-sidebar">
-      <Link href="/dashboard" className="brand" aria-label="ShopKit dashboard">
+    <aside className="dashboard-sidebar" data-collapsed={collapsed}>
+      <button
+        type="button"
+        className="sidebar-collapse-toggle"
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-expanded={!collapsed}
+        aria-controls="dashboard-sidebar-navigation"
+        onClick={() => setCollapsed(value => !value)}
+      >
+        {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+      </button>
+      <Link href="/dashboard" prefetch={false} className="brand" aria-label="ShopKit dashboard">
         <span>shop</span>
         <strong>kit</strong>
       </Link>
@@ -74,7 +123,7 @@ export function DashboardSidebar() {
         </span>
       </div>
 
-      <nav aria-label="Workspace navigation">
+      <nav id="dashboard-sidebar-navigation" aria-label="Workspace navigation">
         <p className="nav-heading">WORKSPACE</p>
         {workspaceLinks.map(([icon, label, href]) => (
           <NavigationLink

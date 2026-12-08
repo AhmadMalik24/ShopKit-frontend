@@ -28,8 +28,8 @@ The dashboard retains its original layouts, cards, charts, tables and dialogs; A
 
 - Login, registration (including store name), session restoration, and logout.
 - Product listing, creation, editing and availability, with existing product images rendered from backend URLs.
-- Orders with items, payment status, and persisted fulfillment status updates.
-- Overview and analytics calculated from paid orders; period selection filters the figures.
+- Orders with items, payment status, and persisted fulfillment status updates. The list requests five orders at a time using backend limit/offset pagination, with scroll loading, a manual load-more button, and retry support. Counters, search, filters, and CSV exports on this page apply to loaded orders; overview and analytics use backend dashboard aggregates, while customer summaries still use complete order history. Status updates reset pagination and invalidate report caches.
+- Overview and analytics use `/dashboard/summary` with explicit range and browser time zone. Backend aggregates provide totals, charts, rankings, and daily calendar figures without downloading orders or the product catalog. Calendar navigation requests the displayed month. Product/order changes invalidate account-scoped summary caches.
 - Customer summaries derived from orders and grouped by phone, since there is no customer-directory endpoint.
 - Store settings, custom-domain connection, and the original visual store builder backed by saved blocks.
 - Sidebar/account identity and backend feature access from `/billing/subscription`: Starter trials and Growth can use their included features; Pro includes analytics.
@@ -45,21 +45,22 @@ The backend does not expose stock quantities, customer-profile mutations, discou
 
 The backend owns recurring prices, subscription creation, invoice PaymentIntents, portal URLs, webhook processing and access decisions. Configure its Growth/Pro recurring prices and billing webhook secret according to its documentation. Configure backend success/cancel/portal return URLs to this frontend on port 3001 locally.
 
-The frontend never activates a plan from a return URL or client-side payment result. Returning from payment authentication reloads `/billing/subscription`; After confirmation, subscription checks run every 2 seconds for 30 seconds, then every 10 seconds while pending. The current plan and features remain unchanged until the backend verifies the purchased subscription ID and plan. A success message and updated access appear automatically; temporary network errors continue background checks. Only the pending subscription ID/plan/time are stored per account in sessionStorage so reloads and authentication returns resume checks; card data and payment client secrets are not stored. Access also refreshes on browser focus and at the known subscription/trial expiry. Billing and account settings remain reachable when workspace access expires. Backend authorization and product-limit enforcement remain authoritative.
+The frontend never activates a plan from a return URL or client-side payment result. Login and `/auth/me` already return canonical subscription flags, which initialize access without a second blocking billing request. Ordinary subscription checks reuse that snapshot for 60 seconds and refresh in the background when stale; simultaneous checks share a request. Explicit refresh, permission rejection, known expiry and pending-payment verification can bypass normal freshness checks. Payment operations use `/billing/operations/{id}` with backend backoff and explicit completed/unsuccessful/review outcomes. Billing and account settings remain reachable after workspace expiry.
+
+Access tokens stay in memory and refresh cookies remain HttpOnly. On a reload, the API client obtains a token before requesting identity, avoiding a predictable failed request. Login seeds the shared identity directly. Orders, products and other authenticated resources use an account-scoped SWR memory cache with 60-second freshness, shared requests and background stale-data refresh. Explicit mutation reloads update the shared cache immediately. Editable drafts are protected from automatic background replacement, and unsaved settings are preserved during revalidation. Logout/account changes discard the private cache; tokens and private API datasets are not persisted in browser storage. Pending-payment identifiers remain separately stored so verification can resume.
 
 Wallet funds are separate from subscriptions. The legacy frontend `/api/stripe/create-payment-intent` and `/api/stripe/create-checkout-session` routes now return 410, preventing the former $20 one-time payment from being used as a subscription purchase. This flow requires only NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY in the frontend, with Stripe secret keys held by the backend.
 
 ## Validation
 
 ```sh
-node --test tests/*.test.mjs
 npx next typegen
 npx tsc --noEmit
 npm run lint
 ```
 
-The checks cover auth/proxy behavior, subscription verification, invoice receipts, currency formatting, safe CSV exports, product-price validation and report date boundaries. ESLint now matches Next.js 16.4.5 and runs successfully (three existing remote-image optimization warnings remain).
+TypeScript checks and ESLint validate the current source. ESLint matches Next.js 16.4.5; three existing remote-image optimization warnings remain.
 
-For a repeatable visual audit, start an isolated Chrome instance with remote debugging on port 9223, keep this frontend running on port 3001, then run `node scripts/frontend-audit.mjs`. It intercepts account/billing API responses using synthetic fixtures and never creates a real account or payment. Screenshots and JSON results are saved under `artifacts/`.
+Temporary regression files, browser audit scripts and captured artifacts have been removed after verification. Historical audit documents record earlier validation and may refer to those removed files.
 
-See [the frontend audit](docs/frontend-audit-2026-11-17.md) for findings, remaining limitations and validation scope, and [invoice receipts](docs/invoice-receipts.md) for the data/download contract.
+See [invoice receipts](docs/invoice-receipts.md) for the invoice data and download contract.

@@ -10,11 +10,12 @@ export const productPriceSchema = Joi.string().trim()
   })
   .messages({ "string.empty": priceMessage, "string.pattern.base": priceMessage, "any.required": priceMessage, "price.invalid": "Enter a valid product price." });
 
-type ProductPayload = { name: string; description: string; category: string; price: number; is_available: boolean };
+type ProductPayload = { name: string; description: string; category: string; price: number; stock: number | null; is_available: boolean };
 export const productSchema = Joi.object<ProductPayload>({
   name: Joi.string().min(1).max(255).required().label("Product title"),
   description: Joi.string().allow("").required().label("Description"),
   category: Joi.string().max(100).required().label("Category"),
   price: productPriceSchema,
+  stock: Joi.number().integer().min(0).max(2147483647).allow(null).required().label("Stock quantity"),
   is_available: Joi.boolean().required(),
 });

@@ -42,16 +42,18 @@ function CustomerForm({ customer, title, onClose, onSave }: { customer: Customer
 
 export default function CustomersPage() {
   const resource = useStoreResource<ApiOrder[]>("/orders", []);
-  const directory = new Map<string, Customer>();
-  for (const order of resource.data) {
-    const key = order.customer_phone || order.customer_name;
-    const current = directory.get(key) || { name: order.customer_name, email: key, location: order.delivery_address || "—", spent: "$0.00", orders: 0, lastOrder: order.createdAt, initials: order.customer_name.slice(0, 2).toUpperCase(), tone: "purple" as const };
-    current.orders++;
-    current.spent = money(Number(current.spent.replace(/[^0-9.]/g, "")) + (order.payment_status === "paid" ? Number(order.total_amount) : 0));
-    if (order.createdAt > current.lastOrder) current.lastOrder = order.createdAt;
-    directory.set(key, current);
-  }
-  const customers = [...directory.values()].map(c => ({ ...c, lastOrder: new Date(c.lastOrder).toLocaleDateString() }));
+  const customers = useMemo(() => {
+    const directory = new Map<string, Customer>();
+    for (const order of resource.data) {
+      const key = order.customer_phone || order.customer_name;
+      const current = directory.get(key) || { name: order.customer_name, email: key, location: order.delivery_address || "—", spent: "$0.00", orders: 0, lastOrder: order.createdAt, initials: order.customer_name.slice(0, 2).toUpperCase(), tone: "purple" as const };
+      current.orders++;
+      current.spent = money(Number(current.spent.replace(/[^0-9.]/g, "")) + (order.payment_status === "paid" ? Number(order.total_amount) : 0));
+      if (order.createdAt > current.lastOrder) current.lastOrder = order.createdAt;
+      directory.set(key, current);
+    }
+    return [...directory.values()].map(c => ({ ...c, lastOrder: new Date(c.lastOrder).toLocaleDateString() }));
+  }, [resource.data]);
   const [query, setQuery] = useState("");
   const [segment, setSegment] = useState(segments[0]);
   const [selected, setSelected] = useState<Customer | null>(null);

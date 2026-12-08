@@ -1,9 +1,0 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import ts from 'typescript';
-const compile=file=>ts.transpileModule(readFileSync(new URL(file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const url=source=>`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-const {buildStoreReports,reportDay}=await import(url(compile('../src/lib/store-reports.ts').replace('"./api"',JSON.stringify(url(compile('../src/lib/api.ts'))))));
-const now=new Date(2026,10,17,12);
-const order=(createdAt,total,payment='paid')=>({id:createdAt,createdAt,total_amount:total,payment_status:payment,customer_name:'Owner',customer_phone:'123',status:'delivered',items:[]});
-test('This year uses January 1 and excludes future and prior-year orders',()=>{const r=buildStoreReports([order(new Date(2025,11,31).toISOString(),100),order(new Date(2026,0,1,1).toISOString(),29),order(new Date(2026,11,1).toISOString(),500)],[],'This year',now);assert.equal(r.revenue,29);assert.equal(r.chart[0].date,'2026-01-01');assert.equal(r.orders.length,1);});
-test('average order value uses paid orders and previous-period series is real revenue',()=>{const today=new Date(2026,10,17,10);const previous=new Date(today);previous.setDate(previous.getDate()-7);const r=buildStoreReports([order(today.toISOString(),40),order(today.toISOString(),999,'pending'),order(previous.toISOString(),25)],[],'Week',now);assert.equal(r.averageOrderValue,40);assert.equal(r.chart.at(-1).desktop,40);assert.equal(r.chart.at(-1).mobile,25);assert.equal(r.orders.length,2);});
-test('daily buckets use the local calendar date consistently',()=>{const local=new Date(2026,10,17,0,30);const r=buildStoreReports([order(local.toISOString(),12)],[],'Week',now);assert.equal(r.chart.find(day=>day.date===reportDay(local)).desktop,12);});

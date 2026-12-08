@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/errors";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -84,7 +85,7 @@ export function DashboardHeaderActions() {
 
   const signOut = async () => {
     try { await api("/auth/logout", { method: "POST" }, false); setAccessToken(null); router.replace("/login"); }
-    catch (error) { setLogoutError(error instanceof Error ? error.message : "Unable to sign out."); }
+    catch (error) { setLogoutError(errorMessage(error, "Unable to sign out.")); }
   };
 
   return (

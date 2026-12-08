@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/errors";
 import { domainSchema } from "@/validation/domain";
 import { validateForm } from "@/validation/validate";
 
@@ -25,7 +26,7 @@ function DomainModal({ onClose, onConnect }: { onClose: () => void; onConnect: (
       const value = validateForm(domainSchema, domain);
       setSaving(true);
       await onConnect(value);
-    } catch (error) { setError(error instanceof Error ? error.message : "Unable to connect domain."); }
+    } catch (error) { setError(errorMessage(error, "Unable to connect domain.")); }
     finally { setSaving(false); }
   };
   return <section className="domains-modal" role="dialog" aria-modal="true" aria-labelledby="domain-modal-title">
@@ -45,7 +46,7 @@ export default function DomainsPage() {
   const connectedDomain = resource.data?.custom_domain || "No custom domain connected";
   const connectDomain = async (domain: string) => {
     try { await api("/tenants/me/domain", { method: "POST", body: JSON.stringify({ custom_domain: domain }) }); await resource.reload(); setShowModal(false); }
-    catch (error) { resource.setError(error instanceof Error ? error.message : "Unable to save domain."); throw error; }
+    catch (error) { resource.setError(errorMessage(error, "Unable to save domain.")); throw error; }
   };
   const [showModal, setShowModal] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -63,7 +64,7 @@ export default function DomainsPage() {
       if (!resource.data?.custom_domain || !navigator.clipboard?.writeText) throw new Error("Domain copying is unavailable.");
       await navigator.clipboard.writeText(connectedDomain); setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    } catch (error) { resource.setError(error instanceof Error ? error.message : "Unable to copy domain."); }
+    } catch (error) { resource.setError(errorMessage(error, "Unable to copy domain.")); }
   };
   return <main className="dashboard-content domains-page"><StoreResourceStatus error={resource.error} loading={resource.loading} retry={() => void resource.reload()} />
     <header className="dashboard-header"><div className="dashboard-heading"><span className="dashboard-eyebrow"><i /> Store settings</span><h1>Domains <span>✦</span></h1></div><DashboardHeaderActions /></header>

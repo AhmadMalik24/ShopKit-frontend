@@ -1,4 +1,6 @@
 "use client";
+import "./auth-form.css";
+import { errorMessage } from "@/lib/errors";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -7,7 +9,7 @@ import { FormEvent, useState } from "react";
 
 import { loginSchema, registerSchema } from "@/validation/auth";
 import { validateForm } from "@/validation/validate";
-import { api, setAccessToken, type Identity } from "@/lib/api";
+import { api, establishSession, type Identity } from "@/lib/api";
 
 type AuthMode = "login" | "signup";
 
@@ -29,9 +31,9 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
       const payload = validateForm(isSignup ? registerSchema : loginSchema, Object.fromEntries(formData));
       setPending(true);
       const result = await api<Identity & { accessToken: string }>(isSignup ? "/auth/register" : "/auth/login", { method: "POST", body: JSON.stringify(payload) }, false);
-      setAccessToken(result.accessToken);
+      establishSession(result.accessToken, { user: result.user, tenant: result.tenant });
       router.replace("/dashboard");
-    } catch (error) { setError(error instanceof Error ? error.message : "Unable to sign in."); }
+    } catch (error) { setError(errorMessage(error, "Unable to sign in.")); }
     finally { setPending(false); }
   }
 

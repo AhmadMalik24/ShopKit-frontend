@@ -19,7 +19,7 @@ const defaultDemographicsData = [
   { group: "60+ years", visitors: 4, color: "var(--muted)" },
 ];
 
-export function DemographicsPieChart({ data, unavailable = false }: { data?: { group: string; visitors: number; color: string }[]; unavailable?: boolean }) {
+export const DemographicsPieChart = React.memo(function DemographicsPieChart({ data, unavailable = false }: { data?: { group: string; visitors: number; color: string }[]; unavailable?: boolean }) {
   const demographicsData = data?.length ? data : defaultDemographicsData;
   const [activeGroup, setActiveGroup] = React.useState(demographicsData[0].group);
   const activeIndex = Math.max(0, demographicsData.findIndex(
@@ -134,4 +134,4 @@ export function DemographicsPieChart({ data, unavailable = false }: { data?: { g
 
     </div>
   );
-}
+});

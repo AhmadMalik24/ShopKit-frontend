@@ -1,5 +1,7 @@
 "use client";
 
+import * as React from "react";
+
 import {
   Bar,
   BarChart,
@@ -18,7 +20,7 @@ const chartData = [
   { month: "June", desktop: 214, mobile: 140 },
 ];
 
-export function OrdersBarChart({ data }: { data?: { month: string; desktop: number; mobile: number }[] }) {
+export const OrdersBarChart = React.memo(function OrdersBarChart({ data }: { data?: { month: string; desktop: number; mobile: number }[] }) {
   return (
     <div className="orders-chart" aria-label="Orders breakdown">
       <ResponsiveContainer width="100%" height="100%">
@@ -52,4 +54,4 @@ export function OrdersBarChart({ data }: { data?: { month: string; desktop: numb
       </ResponsiveContainer>
     </div>
   );
-}
+});
