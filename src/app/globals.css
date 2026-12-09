@@ -672,41 +672,10 @@ button {
 .demographics-chart [tabindex] {
   outline: none;
 }
-.calendar-month {
-  margin: 8px 0 14px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-}
-.calendar-month span {
-  color: var(--text);
-}
 .calendar {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 5px 2px;
-}
-.calendar-day-name,
-.calendar-day {
-  display: grid;
-  place-items: center;
-  height: 26px;
-  color: var(--muted);
-  font-size: 9px;
-  font-weight: 650;
-}
-.calendar-day-name {
-  height: 22px;
-  font-weight: 700;
-}
-.calendar-day.highlighted {
-  background: var(--accent-soft);
-  border-radius: 7px;
-  color: var(--text);
-}
-.calendar-day.primary {
-  background: var(--purple);
-  color: var(--dark-on-accent);
 }
 .calendar-summary {
   display: grid;
@@ -2201,50 +2170,6 @@ button {
   height: 270px;
   margin: 8px 0 0;
 }
-.donut-wrap {
-  display: grid;
-  place-items: center;
-  margin: 38px 0 28px;
-}
-.donut {
-  display: grid;
-  place-items: center;
-  width: 156px;
-  height: 156px;
-  border-radius: 50%;
-  background: conic-gradient(
-    from 140deg,
-    var(--purple) 0 46%,
-    var(--yellow) 46% 78%,
-    var(--cyan) 78% 96%,
-    #303541 96%
-  );
-}
-.donut::after {
-  content: "";
-  position: absolute;
-  width: 114px;
-  height: 114px;
-  border-radius: 50%;
-  background: var(--panel);
-}
-.donut > div {
-  position: relative;
-  z-index: 1;
-  text-align: center;
-}
-.donut strong,
-.donut span {
-  display: block;
-}
-.donut strong {
-  font-size: 20px;
-}
-.donut span {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 9px;
-}
 .legend {
   display: grid;
   gap: 14px;
@@ -2646,7 +2571,6 @@ button {
 .dashboard-theme-light .chart-grid-lines {
   background: repeating-linear-gradient(to bottom, transparent 0 44px, var(--chart-grid) 45px, transparent 46px);
 }
-.dashboard-theme-light .donut::after { background: var(--panel); }
 .dashboard-theme-light .expandable-modal { background: var(--panel); }
 .dashboard-theme-light .expandable-close { color: var(--text); background: #ffffffcc; }
 

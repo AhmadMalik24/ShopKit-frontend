@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { SingleLineAxisTick } from "./single-line-axis-tick";
 import {
   Area,
   AreaChart,
@@ -93,7 +94,7 @@ export const RevenueAreaChart = React.memo(function RevenueAreaChart({ range, da
             axisLine={false}
             tickMargin={8}
             minTickGap={28}
-            tick={{ fill: "var(--muted)", fontSize: 9 }}
+            tick={<SingleLineAxisTick fill="var(--muted)" fontSize={9} />}
             tickFormatter={formatDate}
           />
           <Tooltip

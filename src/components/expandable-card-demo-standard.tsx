@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import { useOutsideClick } from "@/hooks/use-outside-click";
 
 const defaultCards = [
@@ -58,7 +58,7 @@ type ExpandableCardDemoProps = {
   presentation?: "list" | "stack";
 };
 
-export default function ExpandableCardDemo({
+export default memo(function ExpandableCardDemo({
   cards = defaultCards,
   presentation = "list",
 }: ExpandableCardDemoProps) {
@@ -229,4 +229,4 @@ export default function ExpandableCardDemo({
       )}
     </div>
   );
-}
+});

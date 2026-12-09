@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { SingleLineAxisTick } from "./single-line-axis-tick";
 
 import {
   Bar,
@@ -31,7 +32,7 @@ export const OrdersBarChart = React.memo(function OrdersBarChart({ data }: { dat
             tickLine={false}
             tickMargin={10}
             axisLine={false}
-            tick={{ fill: "var(--muted)", fontSize: 9 }}
+            tick={<SingleLineAxisTick fill="var(--muted)" fontSize={9} />}
             tickFormatter={(value: string) => value.slice(0, 3)}
           />
           <Tooltip
